@@ -2,6 +2,16 @@
 
 Ferramenta auxiliar para Ragnarok Online (pré-renovação 99/70).
 
+## Capturas de tela
+
+| Início (Autopot, Atalhos e Skill Spammer) | Autobuff (Skills, Stuffs e Auto Switch) |
+| :---: | :---: |
+| ![Início](docs/screenshots/home.png) | ![Autobuff](docs/screenshots/autobuff.png) |
+
+| Macros (ATK × DEF, Songs e Switch) | Ajustes (8 Temas, Fonte e Bandeja) |
+| :---: | :---: |
+| ![Macros](docs/screenshots/macros.png) | ![Ajustes](docs/screenshots/settings.png) |
+
 ## Funcionalidades
 
 - **Autopot** de HP/SP e **Autopot Yggdrasil**, com troca de equipamento antes e depois de potar.
