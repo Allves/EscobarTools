@@ -1,0 +1,16 @@
+# Changelog
+
+## [v1.0.0] - 15/12/2026
+
+Lançamento oficial do **EscobarTools** (nativo em Rust + egui).
+
+### Funcionalidades
+- **Executável único e leve (~4,2 MB)**, baixo consumo de memória e ~0% de CPU ociosa/em spam.
+- **Tela inicial unificada e responsiva:** `Autopot` (HP/SP com troca de equipamento antes/depois), `Yggdrasil`, `AutoSwitch Heal`, `Skill Timer`, `Atalhos Rápidos` (`Transfer Item` + até 3 teclas prioritárias com pausa de 500 ms) e `Skill Spammer` (modos *Compatibility*, *Speed boost* e *Síncrono*, com *Mouse Flick* e *No Shift*).
+- **Autobuff & Debuffs:** skills, itens/consumíveis, `Auto Switch`, `Status Recovery` em grupo e debuffs individuais, com busca instantânea, filtro `Ativos (N)` e indicador ao vivo dos status ativos no personagem.
+- **Macros dinâmicos:** `ATK × DEF`, `Macro Songs` e `Macro Switch` com adição/remoção ilimitada de blocos e recolhimento automático de blocos vazios.
+- **Perfis:** criar, duplicar, renomear e remover perfis na pasta `Profile/`, carregando automaticamente o último perfil utilizado (`app_state.json`).
+- **8 temas integrados** (4 escuros com *Edda* como padrão: *Edda*, *Midnight*, *Darcula*, *One Dark Pro*; e 4 claros: *Desert Sage*, *Rose Blush*, *Nordic Snow*, *Latte Mint*) + opção de fonte (**Segoe UI** ou **egui padrão**).
+- **Minimizar para a bandeja do sistema (System Tray)** com menu de contexto (`Abrir`, `BOT ON/OFF`, `HEAL ON/OFF` e `Sair`).
+- **Badges ao vivo na barra superior** (mapa atual, `Cidade`, `Chat`, `Rédea`, `Anti-Bot`), clique direito para limpar qualquer tecla e detector de conflito de teclas.
+- **Auto-atualizador nativo** via GitHub Releases preservando perfis, servidores customizados e preferências.

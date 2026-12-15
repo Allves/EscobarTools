@@ -1,0 +1,20 @@
+# Rust build artifacts
+native/target/
+
+# Local release packages & runtime state
+release/
+Profile/
+app_state.json
+city_name.json
+
+# Editor / OS files
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.log
+*.old
+Thumbs.db
+Desktop.ini
