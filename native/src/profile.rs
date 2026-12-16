@@ -609,6 +609,7 @@ pub struct Profile {
     pub auto_switch: AutoSwitchConfig,
     pub auto_switch_heal: AutoSwitchHealConfig,
     pub custom: CustomConfig,
+    pub key_macros: crate::keymacro::KeyMacroConfig,
 }
 
 impl Profile {
@@ -630,6 +631,7 @@ impl Profile {
             auto_switch: AutoSwitchConfig::default(),
             auto_switch_heal: AutoSwitchHealConfig::default(),
             custom: CustomConfig::default(),
+            key_macros: Default::default(),
         }
     }
 
@@ -762,6 +764,11 @@ impl Profile {
                 p.custom = parsed;
             }
         }
+        if let Some(v) = Self::extract_section(&root, "KeyMacros", "KeyMacros") {
+            if let Ok(parsed) = serde_json::from_value(v) {
+                p.key_macros = parsed;
+            }
+        }
 
         p.migrate_and_prune();
         Ok(p)
@@ -888,6 +895,7 @@ impl Profile {
         let mswitch_val = serde_json::to_value(&self.macro_switch).unwrap();
         let atkdef_val = serde_json::to_value(&self.atk_def).unwrap();
         let custom_val = serde_json::to_value(&self.custom).unwrap();
+        let keymacro_val = serde_json::to_value(&self.key_macros).unwrap();
         let asheal_val = serde_json::to_value(&self.auto_switch_heal).unwrap();
 
         let mut as_obj = Map::new();
@@ -918,6 +926,7 @@ impl Profile {
         root.insert("AutoSwitch".to_string(), encode_str(as_val));
         root.insert("AutoSwitchHeal".to_string(), encode_str(asheal_val));
         root.insert("Custom".to_string(), encode_str(custom_val));
+        root.insert("KeyMacros".to_string(), encode_str(keymacro_val));
 
         let pretty = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
         fs::write(path, pretty).map_err(|e| e.to_string())

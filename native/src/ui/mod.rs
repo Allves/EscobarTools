@@ -1,5 +1,6 @@
 pub mod tabs_buffs;
 pub mod tabs_combat;
+pub mod tabs_keymacro;
 pub mod tabs_macros;
 pub mod tabs_system;
 pub mod theme;
@@ -11,6 +12,7 @@ use crate::config::{
     save_last_profile, AppState, ClientDto, APP_VERSION, GITHUB_LINK,
 };
 use crate::engine::{EngineController, SharedState};
+use crate::keymacro::{self, KeyMacroHook};
 use crate::keys::WpfKey;
 use crate::profile::Profile;
 use crate::updater::{self, UpdateInfo, UpdateProgress};
@@ -139,6 +141,16 @@ pub fn compute_key_conflicts(profile: &Profile) -> ConflictMap {
     }
     for lane in &profile.macro_switch.chain_configs {
         add(lane.trigger, format!("Switch {}", lane.id));
+    }
+    add(profile.key_macros.toggle_key, "Macro Livre ON/OFF".to_string());
+    for (i, m) in profile.key_macros.macros.iter().enumerate() {
+        if m.enabled && m.trigger_mouse == 0 {
+            add(m.trigger, format!("Macro Livre {}", i + 1));
+        }
+    }
+    let up = &profile.user_preferences;
+    for name in [&up.toggle_state_key, &up.toggle_state_heal_key] {
+        add(WpfKey::from_name(name), "Liga/Desliga".to_string());
     }
 
     map.retain(|_, v| v.len() > 1);
@@ -590,6 +602,9 @@ pub struct EscobarApp {
     pub profile: Profile,
     pub engine: EngineController,
     pub _kbd_hook: GlobalKeyboardHook,
+    _keymacro_hook: KeyMacroHook,
+    /// Index of the macro being recorded, if any.
+    pub recording_macro: Option<usize>,
     pub tray: SystemTray,
     pub active_tab: ActiveTab,
     pub icons: IconCache,
@@ -606,7 +621,7 @@ pub struct EscobarApp {
     // Grouped sub-tab states
     pub home_subtab: usize,     // 0=Autopot, 1=Yggdrasil, 2=AutoSwitch Heal, 3=Skill Timer
     pub autobuff_subtab: usize, // 0=Skills, 1=Stuffs, 2=Auto Switch
-    pub macros_subtab: usize,   // 0=ATK x DEF, 1=Macro Songs, 2=Macro Switch
+    pub macros_subtab: usize,   // 0=ATK x DEF, 1=Macro Songs, 2=Macro Switch, 3=Macro Livre
     pub settings_subtab: usize, // 0=Configurações, 1=Perfis, 2=Servidores
 
     // Filter / collapse / form states
@@ -669,6 +684,8 @@ impl EscobarApp {
 
         let shared = SharedState::new(profile.clone(), cities);
         let kbd_hook = GlobalKeyboardHook::start(shared.clone(), cc.egui_ctx.clone());
+        let keymacro_hook = KeyMacroHook::start();
+        keymacro::set_targets(&servers);
         let tray = SystemTray::start(shared.clone(), cc.egui_ctx.clone());
         let mut engine = EngineController::new(shared);
         engine.sync_profile(&profile);
@@ -691,6 +708,8 @@ impl EscobarApp {
             profile,
             engine,
             _kbd_hook: kbd_hook,
+            _keymacro_hook: keymacro_hook,
+            recording_macro: None,
             tray,
             active_tab: ActiveTab::Home,
             icons: IconCache::default(),
@@ -850,6 +869,8 @@ impl EscobarApp {
 
     pub fn turn_off_all(&mut self, play_sounds: bool) {
         let mut any = false;
+        keymacro::set_active(false);
+        self.stop_macro_recording();
         if self.engine.shared.main_active.swap(false, Ordering::SeqCst) {
             any = true;
             if play_sounds {
@@ -864,6 +885,21 @@ impl EscobarApp {
         }
         if any {
             SystemTray::notify_status_changed();
+        }
+    }
+
+    /// Ends the current recording (if any) and stores the captured steps in its macro.
+    pub fn stop_macro_recording(&mut self) {
+        let Some(idx) = self.recording_macro.take() else {
+            return;
+        };
+        let steps = keymacro::stop_recording();
+        if steps.is_empty() {
+            return;
+        }
+        if let Some(m) = self.profile.key_macros.macros.get_mut(idx) {
+            m.steps = steps;
+            self.save_profile();
         }
     }
 
@@ -911,6 +947,17 @@ impl EscobarApp {
     }
 
     fn poll_background_events(&mut self, ctx: &egui::Context, focused: bool) {
+        if keymacro::take_toggled_by_key() {
+            play_wav_async(if keymacro::is_active() {
+                assets::WAV_SPEECH_ON
+            } else {
+                assets::WAV_SPEECH_OFF
+            });
+        }
+        if !focused {
+            self.stop_macro_recording();
+        }
+
         // 1. Always drain any pending global hook toggles
         GlobalKeyboardHook::drain_pending_toggles();
 
@@ -1650,13 +1697,14 @@ impl eframe::App for EscobarApp {
                             ui,
                             &p,
                             &mut self.macros_subtab,
-                            &["ATK × DEF", "Macro Songs", "Macro Switch"],
+                            &["ATK × DEF", "Macro Songs", "Macro Switch", "Macro Livre"],
                         );
                         ui.add_space(10.0);
                         match self.macros_subtab {
                             0 => tabs_combat::render_atk_def(self, ui),
                             1 => tabs_macros::render_macro_songs(self, ui),
-                            _ => tabs_macros::render_macro_switch(self, ui),
+                            2 => tabs_macros::render_macro_switch(self, ui),
+                            _ => tabs_keymacro::render(self, ui),
                         }
                     }
                     ActiveTab::Settings => {

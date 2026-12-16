@@ -1,5 +1,10 @@
 # Changelog
 
+## [Não lançado]
+
+- **Macro Livre** (aba *Macros*): editor tecla → delay → tecla com `Click`, gravação com tempos reais, modos *uma vez*, *N vezes* (até 50) e *enquanto segurar*, tempo *Exato* ou *AHK (Sleep)* e tecla própria de ON/OFF.
+- **Correção:** nos temas claros, os nomes dos perfis (e outros textos em negrito, como `HP`/`SP` e os servidores) apareciam em branco.
+
 ## [v1.0.0] - 15/12/2026
 
 Lançamento oficial do **EscobarTools** (nativo em Rust + egui).

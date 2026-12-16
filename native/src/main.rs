@@ -4,6 +4,7 @@ mod assets;
 mod buffs;
 mod config;
 mod engine;
+mod keymacro;
 mod keys;
 mod profile;
 mod ui;

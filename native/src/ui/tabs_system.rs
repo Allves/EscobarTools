@@ -588,6 +588,7 @@ pub fn render_servers(app: &mut EscobarApp, ui: &mut egui::Ui) {
 
         if let Some(i) = remove_idx {
             app.servers.remove(i);
+            crate::keymacro::set_targets(&app.servers);
             let _ = save_supported_servers(&app.base_dir, &app.servers);
             app.refresh_processes();
         }
@@ -689,6 +690,7 @@ pub fn render_servers(app: &mut EscobarApp, ui: &mut egui::Ui) {
                     Ok(mut dto) => {
                         dto.index = app.servers.len();
                         app.servers.push(dto);
+                        crate::keymacro::set_targets(&app.servers);
                         let _ = save_supported_servers(&app.base_dir, &app.servers);
                         app.new_server_name.clear();
                         app.new_server_hp.clear();

@@ -429,9 +429,17 @@ pub fn apply_theme(ctx: &egui::Context, kind: ThemeKind) -> ThemePalette {
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     visuals.widgets.active.bg_fill = p.accent;
     visuals.widgets.active.weak_bg_fill = p.accent;
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    visuals.selection.bg_fill = p.accent;
-    visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    // egui paints every `.strong()` text without an explicit color with `active.fg_stroke`,
+    // so it has to be readable on the theme's normal backgrounds, not only on a pressed button.
+    if p.is_light {
+        visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
+        visuals.selection.bg_fill = p.bg_selected;
+        visuals.selection.stroke = Stroke::new(1.0_f32, p.accent);
+    } else {
+        visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+        visuals.selection.bg_fill = p.accent;
+        visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    }
     visuals.window_corner_radius = CornerRadius::same(8);
     ctx.set_visuals(visuals);
 
@@ -484,4 +492,37 @@ pub fn apply_font(ctx: &egui::Context, use_system_font: bool) {
         }
     }
     ctx.set_fonts(defs);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let lum = |c: Color32| {
+            let c = egui::Rgba::from(c);
+            0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b() + 0.05
+        };
+        let (a, b) = (lum(a), lum(b));
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn light_themes_keep_text_readable() {
+        for kind in [
+            ThemeKind::DesertSage,
+            ThemeKind::RoseBlush,
+            ThemeKind::NordicSnow,
+            ThemeKind::LatteMint,
+        ] {
+            let ctx = egui::Context::default();
+            let p = apply_theme(&ctx, kind);
+            assert!(p.is_light);
+            let visuals = ctx.style().visuals.clone();
+            for bg in [p.bg_canvas, p.bg_card, p.bg_input, p.bg_selected, visuals.selection.bg_fill] {
+                assert!(contrast(visuals.strong_text_color(), bg) >= 4.5);
+                assert!(contrast(visuals.text_color(), bg) >= 4.5);
+            }
+        }
+    }
 }

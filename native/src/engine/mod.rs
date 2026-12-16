@@ -165,6 +165,7 @@ impl EngineController {
             *guard = profile.clone();
         }
         self.shared.profile_version.fetch_add(1, Ordering::Release);
+        crate::keymacro::configure(&profile.key_macros);
         GlobalKeyboardHook::set_toggle_keys(
             WpfKey::from_name(&profile.user_preferences.toggle_state_key),
             WpfKey::from_name(&profile.user_preferences.toggle_state_heal_key),

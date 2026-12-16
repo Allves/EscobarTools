@@ -20,6 +20,7 @@ Ferramenta auxiliar para Ragnarok Online (pré-renovação 99/70).
 - **Autobuff de Itens**: poções, conversores, comidas (incluindo Palitos e Bolinho Divino), caixas e pergaminhos, além dos consumíveis do servidor (Essência das Trevas, X Prateado, Repelente de Scaraba, Espírito Natalino, Poção Mental).
 - **Debuffs**: cura automática de status negativos (Petrificação, Congelamento, Sono, Cegueira, Silêncio, Maldição etc.).
 - **Skill Spammer**, **Skill Timer**, **Macro Songs**, **Macro Switch**, **ATK x DEF**, **Auto Switch** e **AutoSwitch Heal**.
+- **Macro Livre**: sequência de teclas e cliques com tempo exato em ms, gravação, gatilho por tecla ou botão do mouse. Só lê teclas, nunca a memória do jogo, e toda execução exige apertar o gatilho.
 - **Transfer Item** (Alt + clique direito) para mover itens entre armazém e inventário.
 - **Perfis**: criar, duplicar, renomear e remover configurações na pasta `Profile`, carregando automaticamente o último perfil utilizado.
 - Pausas automáticas: na cidade, com o chat aberto e em personagem competitivo, com badges ao vivo na barra superior.
