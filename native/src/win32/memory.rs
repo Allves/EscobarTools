@@ -291,7 +291,7 @@ impl GameClient {
         snap.character_name = self.read_cstr(self.name_addr);
 
         // 4. Current Map (if configured)
-        snap.current_map = self.read_cstr(self.map_addr);
+        snap.current_map = clean_map_name(&self.read_cstr(self.map_addr));
 
         // 5. Open Chat flag (1 byte)
         let mut chat = [0u8; 1];
@@ -300,6 +300,20 @@ impl GameClient {
         }
 
         snap
+    }
+}
+
+/// `prontera.gat` -> `prontera`; anything that cannot be a map name (wrong address) becomes empty.
+fn clean_map_name(raw: &str) -> String {
+    let name = raw.split('.').next().unwrap_or("");
+    let valid = name.len() <= 24
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '@' | '#'));
+    if valid {
+        name.to_ascii_lowercase()
+    } else {
+        String::new()
     }
 }
 
@@ -463,4 +477,20 @@ pub fn enumerate_all_windowed_process_names() -> Vec<String> {
     }
     names.sort_by_key(|s| s.to_lowercase());
     names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_map_name;
+
+    #[test]
+    fn map_names_are_cleaned_and_garbage_is_dropped() {
+        assert_eq!(clean_map_name("prontera.gat"), "prontera");
+        assert_eq!(clean_map_name("Prontera"), "prontera");
+        assert_eq!(clean_map_name("new_1-1.rsw"), "new_1-1");
+        assert_eq!(clean_map_name("1@orcs"), "1@orcs");
+        assert_eq!(clean_map_name(""), "");
+        assert_eq!(clean_map_name("\u{8b}\u{45}x"), "");
+        assert_eq!(clean_map_name("a b"), "");
+    }
 }

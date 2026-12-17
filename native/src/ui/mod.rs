@@ -2,6 +2,7 @@ pub mod tabs_buffs;
 pub mod tabs_combat;
 pub mod tabs_keymacro;
 pub mod tabs_macros;
+pub mod tabs_rein;
 pub mod tabs_system;
 pub mod theme;
 
@@ -40,6 +41,7 @@ pub enum ActiveTab {
     Autobuff, // Skills, Stuffs, Auto Switch
     Debuffs,  // Status Recovery + Debuffs
     Macros,   // ATK x DEF, Macro Songs, Macro Switch
+    Rein,     // Rédea: montar, desmontar, asa
     Settings, // Configurações, Perfis, Servidores
 }
 
@@ -147,6 +149,11 @@ pub fn compute_key_conflicts(profile: &Profile) -> ConflictMap {
         if m.enabled && m.trigger_mouse == 0 {
             add(m.trigger, format!("Macro Livre {}", i + 1));
         }
+    }
+    add(profile.user_preferences.get_off_rein_key, "Rédea".to_string());
+    if profile.rein.dismount_on_wing {
+        add(profile.rein.fly_wing_key, "Asa de Mosca".to_string());
+        add(profile.rein.unlimited_wing_key, "Asa Ilimitada".to_string());
     }
     let up = &profile.user_preferences;
     for name in [&up.toggle_state_key, &up.toggle_state_heal_key] {
@@ -461,6 +468,18 @@ fn paint_sidebar_icon(painter: &egui::Painter, c: egui::Pos2, tab: ActiveTab, co
             painter.line_segment([p0, p1], Stroke::new(1.8_f32, col));
             painter.line_segment([p1, p2], Stroke::new(1.8_f32, col));
             painter.line_segment([p2, p3], Stroke::new(1.8_f32, col));
+        }
+        ActiveTab::Rein => {
+            // Horseshoe
+            let pts: Vec<egui::Pos2> = (0..=12)
+                .map(|i| {
+                    let a = std::f32::consts::PI * (1.0 + i as f32 / 12.0);
+                    egui::pos2(c.x + 4.8 * a.cos(), c.y - 0.8 + 4.8 * a.sin())
+                })
+                .collect();
+            painter.line_segment([pts[0], egui::pos2(c.x - 3.2, c.y + 5.5)], s);
+            painter.line_segment([pts[12], egui::pos2(c.x + 3.2, c.y + 5.5)], s);
+            painter.add(egui::Shape::line(pts, s));
         }
         ActiveTab::Settings => {
             // Three clean horizontal sliders with knobs
@@ -1028,24 +1047,12 @@ impl EscobarApp {
         }
     }
 
-    fn is_current_map_city(&self, map_name: &str) -> bool {
-        if map_name.is_empty() {
-            return false;
-        }
-        self.engine
-            .shared
-            .cities
-            .read()
-            .map(|c| c.iter().any(|m| m == map_name))
-            .unwrap_or(false)
-    }
-
     fn render_top_bar(&mut self, ctx: &egui::Context) {
         let p = self.palette;
         let snap = self.engine.snapshot();
         let main_on = self.engine.shared.main_active.load(Ordering::Relaxed);
         let heal_on = self.engine.shared.heal_active.load(Ordering::Relaxed);
-        let in_city = snap.connected && self.is_current_map_city(&snap.current_map);
+        let in_city = snap.connected && self.engine.shared.is_city(&snap.current_map);
 
         egui::TopBottomPanel::top("top_hud")
             .frame(
@@ -1337,6 +1344,19 @@ impl EscobarApp {
                 .filter(|l| l.trigger.is_valid())
                 .count();
 
+        let rein_count = {
+            let r = &self.profile.rein;
+            [
+                self.profile.user_preferences.get_off_rein,
+                r.dismount_on_keys,
+                r.dismount_on_wing,
+                r.auto_mount,
+            ]
+            .into_iter()
+            .filter(|on| *on)
+            .count()
+        };
+
         egui::SidePanel::left("sidebar_nav")
             .resizable(false)
             .exact_width(158.0)
@@ -1352,6 +1372,7 @@ impl EscobarApp {
                     (ActiveTab::Autobuff, "Autobuff", autobuff_count),
                     (ActiveTab::Debuffs, "Debuffs", debuff_count),
                     (ActiveTab::Macros, "Macros", macros_count),
+                    (ActiveTab::Rein, "Rédea", rein_count),
                     (ActiveTab::Settings, "Ajustes", 0),
                 ];
 
@@ -1707,6 +1728,7 @@ impl eframe::App for EscobarApp {
                             _ => tabs_keymacro::render(self, ui),
                         }
                     }
+                    ActiveTab::Rein => tabs_rein::render(self, ui),
                     ActiveTab::Settings => {
                         subtab_bar(
                             ui,

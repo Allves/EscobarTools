@@ -4,7 +4,9 @@
     "description": "EddaWorld",
     "hpAddress": "015D8668",
     "nameAddress": "015DB2B8",
+    "mapAddress": "011EDEE8",
     "hpAddressPointer": 22906472,
-    "nameAddressPointer": 22917816
+    "nameAddressPointer": 22917816,
+    "mapAddressPointer": 18800360
   }
 ]

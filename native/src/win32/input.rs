@@ -9,7 +9,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, PostMessageA, SendMessageA, SetCursorPos, SW_SHOWNORMAL, WM_KEYDOWN, WM_KEYUP,
+    GetCursorPos, GetForegroundWindow, PostMessageA, SendMessageA, SetCursorPos, SW_SHOWNORMAL, WM_KEYDOWN, WM_KEYUP,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 
@@ -75,6 +75,30 @@ pub fn post_key_tap_1ms(hwnd: isize, vk: u16) {
     unsafe {
         PostMessageA(hwnd as HWND, WM_KEYUP, vk as usize, 0);
     }
+}
+
+/// Presses a key the player may still be holding: releases it first so the game sees a new press.
+pub fn post_held_key_press(hwnd: isize, vk: u16) {
+    if hwnd == 0 || vk == 0 {
+        return;
+    }
+    let post = |msg| unsafe {
+        PostMessageA(hwnd as HWND, msg, vk as usize, 0);
+    };
+    post(WM_KEYUP);
+    precise_sleep_ms(5);
+    post(WM_KEYDOWN);
+    precise_sleep_ms(30);
+    post(WM_KEYUP);
+}
+
+pub fn foreground_hwnd() -> isize {
+    unsafe { GetForegroundWindow() as isize }
+}
+
+/// Any key or mouse button held right now (mouse movement does not count).
+pub fn any_input_down() -> bool {
+    (1u16..255).any(is_vk_down)
 }
 
 #[inline]

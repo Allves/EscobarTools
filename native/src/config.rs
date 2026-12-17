@@ -14,6 +14,9 @@ pub const APP_STATE_FILE: &str = "app_state.json";
 pub const MAX_BUFF_SLOTS: usize = 100;
 pub const MINIMUM_HP_TO_RECOVER: u32 = 20;
 pub const OPEN_CHAT_ADDRESS: usize = 0x012A714C;
+/// EddaWorld client: address of the current map name, valid for the client with this HP address.
+const EDDA_HP_ADDRESS: &str = "015D8668";
+const EDDA_MAP_ADDRESS: &str = "011EDEE8";
 pub const STATUS_BUFFER_OFFSET: usize = 0x474;
 
 pub fn app_base_dir() -> PathBuf {
@@ -96,13 +99,24 @@ pub fn default_servers() -> Vec<ClientDto> {
         index: 0,
         name: "EddaWorld".to_string(),
         description: Some("EddaWorld".to_string()),
-        hp_address: "015D8668".to_string(),
+        hp_address: EDDA_HP_ADDRESS.to_string(),
         name_address: "015DB2B8".to_string(),
-        map_address: None,
+        map_address: Some(EDDA_MAP_ADDRESS.to_string()),
         hp_address_pointer: 22906472,
         name_address_pointer: 22917816,
-        map_address_pointer: 0,
+        map_address_pointer: 18800360,
     }]
+}
+
+/// Files saved before v1.1 have no map address for EddaWorld; an address set by the user is kept.
+fn fill_known_map_address(dto: &mut ClientDto) {
+    if dto.map_addr() == 0
+        && dto.name.eq_ignore_ascii_case("EddaWorld")
+        && Some(dto.hp_addr() as u32) == parse_hex_addr(EDDA_HP_ADDRESS)
+    {
+        dto.map_address = Some(EDDA_MAP_ADDRESS.to_string());
+        dto.map_address_pointer = parse_hex_addr(EDDA_MAP_ADDRESS).unwrap_or(0);
+    }
 }
 
 pub fn load_supported_servers(base_dir: &Path) -> Vec<ClientDto> {
@@ -112,6 +126,7 @@ pub fn load_supported_servers(base_dir: &Path) -> Vec<ClientDto> {
             if !list.is_empty() {
                 for (i, item) in list.iter_mut().enumerate() {
                     item.index = i;
+                    fill_known_map_address(item);
                 }
                 return list;
             }
@@ -135,7 +150,9 @@ pub fn default_cities() -> Vec<String> {
         "ayothaya", "einbroch", "lighthalzen", "einbech", "hugel", "rachel", "veins",
         "moscovia", "brasilis", "harboro1", "wave_vip", "moc_para01", "party_room",
         "market_01", "market_02", "verus04", "map_events", "pay_arche", "ecl_tdun04",
-        "purgatory", "prt_monk",
+        "purgatory", "prt_monk", "dewata", "malangdo", "malaya", "eclage", "mora", "dicastes01",
+        "manuk", "splendide", "lasagna", "rockridge", "mid_camp", "lhz_in01", "prt_in", "new_1-1",
+        "new_zone01",
     ]
     .iter()
     .map(|s| (*s).to_string())
@@ -145,12 +162,14 @@ pub fn default_cities() -> Vec<String> {
 pub fn load_city_list(base_dir: &Path) -> Vec<String> {
     let path = base_dir.join(CITY_NAME_FILE);
     if let Ok(content) = fs::read_to_string(&path) {
-        if content.len() >= 520 {
-            if let Ok(list) = serde_json::from_str::<Vec<String>>(&content) {
-                if !list.is_empty() {
-                    return list;
+        if let Ok(mut list) = serde_json::from_str::<Vec<String>>(&content) {
+            // Keep the player's own cities and add the ones shipped later.
+            for city in default_cities() {
+                if !list.iter().any(|c| c.trim().eq_ignore_ascii_case(&city)) {
+                    list.push(city);
                 }
             }
+            return list;
         }
     }
     let defaults = default_cities();

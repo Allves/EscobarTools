@@ -635,6 +635,17 @@ pub fn render_debuffs(app: &mut EscobarApp, ctx: &egui::Context, ui: &mut egui::
                 changed = true;
             }
         });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label("Cooldown para repetir a mesma tecla de cura:")
+                .on_hover_text("Vale para as teclas em grupo e para os debuffs individuais. 0 = sem espera.");
+            changed |= num_u32(
+                ui,
+                &mut app.profile.user_preferences.cure_cooldown_ms,
+                0..=60_000,
+                " ms",
+            );
+        });
     });
 
     ui.add_space(8.0);

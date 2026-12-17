@@ -121,6 +121,52 @@ mod tests {
     }
 
     #[test]
+    fn test_old_files_gain_edda_map_and_cities() {
+        let tmp = std::env::temp_dir().join("escobar_test_edda_map");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let server = |name: &str, hp: &str, map: &str| {
+            format!(r#"{{"name":"{name}","hpAddress":"{hp}","nameAddress":"015DB2B8"{map}}}"#)
+        };
+        let json = format!(
+            "[{},{},{}]",
+            server("EddaWorld", "015D8668", ""),
+            server("EddaWorld", "015D8668", r#","mapAddress":"01000000""#),
+            server("Outro", "015D8668", ""),
+        );
+        std::fs::write(tmp.join(config::SUPPORTED_SERVERS_FILE), json).unwrap();
+        let maps: Vec<usize> = config::load_supported_servers(&tmp).iter().map(|s| s.map_addr()).collect();
+        assert_eq!(maps, [0x011EDEE8, 0x01000000, 0]);
+
+        std::fs::write(tmp.join(config::CITY_NAME_FILE), r#"["minha_vila","Prontera"]"#).unwrap();
+        let cities = config::load_city_list(&tmp);
+        assert_eq!(cities[0], "minha_vila");
+        assert!(cities.iter().any(|c| c == "malangdo"));
+        assert_eq!(cities.iter().filter(|c| c.eq_ignore_ascii_case("prontera")).count(), 1);
+        let shared = engine::SharedState::new(Profile::new("T"), cities);
+        assert!(shared.is_city("prontera"));
+        assert!(!shared.is_city("") && !shared.is_city("prt_fild08"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_rein_settings_roundtrip_and_defaults() {
+        let tmp = std::env::temp_dir().join("escobar_test_rein");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("Profile")).unwrap();
+        std::fs::write(tmp.join("Profile").join("Old.json"), r#"{"Name":"Old"}"#).unwrap();
+        let mut p = Profile::load(&tmp, "Old").unwrap();
+        assert!(!p.rein.auto_mount);
+        assert_eq!((p.rein.wing_wait_ms, p.user_preferences.cure_cooldown_ms), (150, 200));
+        p.rein.auto_mount = true;
+        p.rein.fly_wing_key = WpfKey::from_name("F5");
+        p.rein.dismount_keys[2] = WpfKey::from_name("Q");
+        p.save(&tmp).unwrap();
+        assert_eq!(Profile::load(&tmp, "Old").unwrap().rein, p.rein);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
     fn test_semver_comparison() {
         assert!(updater::parse_semver("v1.0.2") > updater::parse_semver("v1.0.1"));
         assert!(updater::parse_semver("v1.0.2") == updater::parse_semver("1.0.2.0"));

@@ -163,24 +163,12 @@ pub fn render_config(app: &mut EscobarApp, ctx: &egui::Context, ui: &mut egui::U
                     .checkbox(&mut up.stop_heal_city, "Pausar cura (Autopot) na cidade")
                     .changed();
                 changed |= ui
-                    .checkbox(&mut up.stop_buffs_rein, "Pausar autobuff-skill na rédea")
-                    .changed();
-                changed |= ui
                     .checkbox(&mut up.stop_with_chat, "Pausar EscobarTools com chat aberto")
                     .changed();
 
                 ui.add_space(8.0);
                 ui.separator();
 
-                ui.horizontal(|ui| {
-                    changed |= ui
-                        .checkbox(&mut up.get_off_rein, "Desmontar da Rédea ao atacar")
-                        .changed();
-                    ui.add_space(6.0);
-                    changed |= key_box(ui, &p, cap, "cfg_rein_key", &mut up.get_off_rein_key, 56.0, None);
-                });
-
-                ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     changed |= ui
                         .checkbox(&mut up.switch_ammo, "Troca automática de munição")

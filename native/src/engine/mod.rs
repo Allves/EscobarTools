@@ -1,3 +1,5 @@
+pub mod rein;
+
 use crate::buffs::status_id as sid;
 use crate::config::{ClientDto, MINIMUM_HP_TO_RECOVER};
 use crate::keys::WpfKey;
@@ -10,7 +12,8 @@ use crate::win32::input::{
 };
 use crate::win32::memory::{GameClient, GameSnapshot, RunningProcess};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -31,6 +34,9 @@ pub struct SharedState {
     /// Lock-free hot cache updated on every memory snapshot so AHK/ATK-DEF never touch any RwLock!
     pub hot_hwnd: AtomicIsize,
     pub hot_flags: AtomicU32,
+    pub dismount: Mutex<rein::DismountCtl>,
+    /// When Yggdrasil started being needed (see `ygg_goes_first`).
+    ygg_since: Mutex<Option<Instant>>,
 }
 
 impl SharedState {
@@ -45,6 +51,8 @@ impl SharedState {
             shutdown: AtomicBool::new(false),
             hot_hwnd: AtomicIsize::new(0),
             hot_flags: AtomicU32::new(0),
+            dismount: Mutex::default(),
+            ygg_since: Mutex::new(None),
         })
     }
 
@@ -65,6 +73,15 @@ impl SharedState {
         }
         self.hot_hwnd.store(snap.hwnd, Ordering::Relaxed);
         self.hot_flags.store(flags, Ordering::Release);
+    }
+
+    pub fn is_city(&self, map_name: &str) -> bool {
+        !map_name.is_empty()
+            && self
+                .cities
+                .read()
+                .map(|c| c.iter().any(|m| m.trim().eq_ignore_ascii_case(map_name)))
+                .unwrap_or(false)
     }
 
     #[inline]
@@ -93,6 +110,7 @@ impl EngineController {
     pub fn new(shared: Arc<SharedState>) -> Self {
         let mut workers = Vec::new();
         workers.push(spawn_worker("escobar-autopot", shared.clone(), run_autopot_loop));
+        workers.push(spawn_worker("escobar-ygg", shared.clone(), run_ygg_loop));
         workers.push(spawn_worker("escobar-ahk", shared.clone(), run_ahk_loop));
         workers.push(spawn_worker("escobar-autobuff", shared.clone(), run_autobuff_loop));
         workers.push(spawn_worker("escobar-autoswitch", shared.clone(), run_autoswitch_loop));
@@ -101,6 +119,7 @@ impl EngineController {
         workers.push(spawn_worker("escobar-debuffs", shared.clone(), run_debuffs_loop));
         workers.push(spawn_worker("escobar-timer", shared.clone(), run_skill_timer_loop));
         workers.push(spawn_worker("escobar-custom", shared.clone(), run_custom_loop));
+        workers.push(spawn_worker("escobar-rein", shared.clone(), rein::run_rein_loop));
 
         Self {
             shared,
@@ -269,21 +288,13 @@ fn read_prof(shared: &SharedState) -> Profile {
         .unwrap_or_else(|_| Profile::new("Default"))
 }
 
-fn is_in_city(shared: &SharedState, map_name: &str) -> bool {
-    if map_name.is_empty() {
-        return false;
-    }
-    shared
-        .cities
-        .read()
-        .map(|c| c.iter().any(|m| m == map_name))
-        .unwrap_or(false)
-}
-
-fn post_if_no_alt(hwnd: isize, key: WpfKey) {
-    if key.is_valid() && !is_alt_down() {
+/// Returns whether the key was sent.
+fn post_if_no_alt(hwnd: isize, key: WpfKey) -> bool {
+    let send = key.is_valid() && !is_alt_down();
+    if send {
         post_key_down(hwnd, key.to_vk());
     }
+    send
 }
 
 fn press_pot_key(hwnd: isize, key: WpfKey) {
@@ -316,9 +327,13 @@ fn run_autopot_loop(shared: Arc<SharedState>) {
         }
 
         let prof = read_prof(&shared);
-        let in_city = is_in_city(&shared, &snap.current_map);
+        let in_city = shared.is_city(&snap.current_map);
 
-        let can_heal = !snap.has_status(sid::ANTI_BOT)
+        // Keeps the Yggdrasil window up to date even when no normal potion is due.
+        ygg_goes_first(&shared, &snap);
+
+        let can_heal = snap.current_hp > 0
+            && !snap.has_status(sid::ANTI_BOT)
             && !snap.has_status(sid::COMPETITIVA)
             && !(snap.open_chat && prof.user_preferences.stop_with_chat)
             && !(prof.user_preferences.stop_heal_city && in_city);
@@ -327,8 +342,6 @@ fn run_autopot_loop(shared: Arc<SharedState>) {
             let has_fc = snap.has_status(sid::CRITICALWOUND);
             // Normal Autopot
             run_single_autopot(&shared, &prof.autopot, false, has_fc);
-            // Ygg Autopot
-            run_single_autopot(&shared, &prof.autopot_ygg, true, has_fc);
 
             // AutoSwitch Heal
             let ash = &prof.auto_switch_heal;
@@ -362,6 +375,48 @@ fn run_autopot_loop(shared: Arc<SharedState>) {
     }
 }
 
+/// Yggdrasil runs on its own thread, so a normal potion that is not keeping up never delays it.
+fn run_ygg_loop(shared: Arc<SharedState>) {
+    while !shared.shutdown.load(Ordering::Relaxed) {
+        if !shared.heal_active.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(40));
+            continue;
+        }
+        let cfg = read_prof(&shared).autopot_ygg;
+        run_single_autopot(&shared, &cfg, true, false);
+        precise_sleep_ms((cfg.delay.max(1) as u64).min(20));
+    }
+}
+
+/// Head start Yggdrasil gets over the normal potion. It is bounded so that running out of
+/// Yggdrasil never stops the normal potion.
+const YGG_HEAD_START: Duration = Duration::from_millis(150);
+
+fn within_head_start(since: &mut Option<Instant>, needed: bool, now: Instant) -> bool {
+    if !needed {
+        *since = None;
+        return false;
+    }
+    now.duration_since(*since.get_or_insert(now)) < YGG_HEAD_START
+}
+
+fn ygg_goes_first(shared: &SharedState, s: &GameSnapshot) -> bool {
+    let needed = shared
+        .profile
+        .read()
+        .map(|p| {
+            let y = &p.autopot_ygg;
+            (y.hp_key.is_valid() && s.is_hp_below(y.hp_percent))
+                || (y.sp_key.is_valid() && s.is_sp_below(y.sp_percent))
+        })
+        .unwrap_or(false);
+    shared
+        .ygg_since
+        .lock()
+        .map(|mut since| within_head_start(&mut since, needed, Instant::now()))
+        .unwrap_or(false)
+}
+
 fn run_single_autopot(shared: &SharedState, cfg: &AutopotConfig, is_ygg: bool, has_fc: bool) {
     if cfg.hp_key.is_none() && cfg.sp_key.is_none() {
         return;
@@ -385,8 +440,9 @@ fn can_continue_heal(shared: &SharedState) -> Option<GameSnapshot> {
         return None;
     }
     let p = read_prof(shared);
-    let in_city = is_in_city(shared, &s.current_map);
-    if s.has_status(sid::ANTI_BOT)
+    let in_city = shared.is_city(&s.current_map);
+    if s.current_hp == 0
+        || s.has_status(sid::ANTI_BOT)
         || s.has_status(sid::COMPETITIVA)
         || (s.open_chat && p.user_preferences.stop_with_chat)
         || (p.user_preferences.stop_heal_city && in_city)
@@ -423,6 +479,10 @@ fn heal_hp(shared: &SharedState, cfg: &AutopotConfig, is_ygg: bool, has_fc: bool
     while let Some(s) = can_continue_heal(shared) {
         if !s.is_hp_below(cfg.hp_percent) {
             break;
+        }
+        if !is_ygg && ygg_goes_first(shared, &s) {
+            precise_sleep_ms(5);
+            continue;
         }
         press_pot_key(s.hwnd, cfg.hp_key);
         pot_count += 1;
@@ -465,6 +525,10 @@ fn heal_sp(shared: &SharedState, cfg: &AutopotConfig, is_ygg: bool, has_fc: bool
         if !s.is_sp_below(cfg.sp_percent) {
             break;
         }
+        if !is_ygg && ygg_goes_first(shared, &s) {
+            precise_sleep_ms(5);
+            continue;
+        }
         press_pot_key(s.hwnd, cfg.sp_key);
         pot_count += 1;
         if pot_count > 3 && cfg.hp_key.is_valid() && s.is_hp_below(cfg.hp_percent) {
@@ -490,9 +554,16 @@ fn heal_sp(shared: &SharedState, cfg: &AutopotConfig, is_ygg: bool, has_fc: bool
 // 2. SKILL SPAMMER / AHK (Main Status — Zero-Allocation High-Precision Loop)
 // =========================================================================
 #[inline]
-fn maybe_get_off_rein_fast(hwnd: isize, is_riding: bool, up: &crate::profile::UserPreferences) {
+fn maybe_get_off_rein_fast(
+    shared: &SharedState,
+    hwnd: isize,
+    is_riding: bool,
+    up: &crate::profile::UserPreferences,
+    new_attempt: &mut bool,
+) {
     if up.get_off_rein && is_riding && up.get_off_rein_key.is_valid() {
-        post_key_down(hwnd, up.get_off_rein_key.to_vk());
+        rein::dismount(shared, hwnd, up.get_off_rein_key.to_vk(), *new_attempt);
+        *new_attempt = false;
     }
 }
 
@@ -572,11 +643,12 @@ fn run_ahk_loop(shared: Arc<SharedState>) {
                             set_shift_key(true);
                         }
                         let mut ammo = false;
+                        let mut new_attempt = true;
                         while is_vk_down(vk) && shared.main_active.load(Ordering::Relaxed) {
                             if let Some((hwnd, riding)) =
                                 hot_spam_state(&shared, cached_prefs.stop_with_chat)
                             {
-                                maybe_get_off_rein_fast(hwnd, riding, &cached_prefs);
+                                maybe_get_off_rein_fast(&shared, hwnd, riding, &cached_prefs, &mut new_attempt);
                                 maybe_switch_ammo_fast(hwnd, &cached_prefs, &mut ammo);
                                 post_key_down(hwnd, vk);
                                 if cached_flick {
@@ -594,11 +666,12 @@ fn run_ahk_loop(shared: Arc<SharedState>) {
                         }
                     } else {
                         let mut ammo = false;
+                        let mut new_attempt = true;
                         while is_vk_down(vk) && shared.main_active.load(Ordering::Relaxed) {
                             if let Some((hwnd, riding)) =
                                 hot_spam_state(&shared, cached_prefs.stop_with_chat)
                             {
-                                maybe_get_off_rein_fast(hwnd, riding, &cached_prefs);
+                                maybe_get_off_rein_fast(&shared, hwnd, riding, &cached_prefs, &mut new_attempt);
                                 maybe_switch_ammo_fast(hwnd, &cached_prefs, &mut ammo);
                                 post_key_down(hwnd, vk);
                                 precise_sleep_ms(cached_delay);
@@ -611,6 +684,7 @@ fn run_ahk_loop(shared: Arc<SharedState>) {
                 1 => {
                     // Synchronous
                     let mut ammo = false;
+                    let mut new_attempt = true;
                     while is_vk_down(vk) && shared.main_active.load(Ordering::Relaxed) {
                         if cached_no_shift {
                             set_shift_key(true);
@@ -618,7 +692,7 @@ fn run_ahk_loop(shared: Arc<SharedState>) {
                         if let Some((hwnd, riding)) =
                             hot_spam_state(&shared, cached_prefs.stop_with_chat)
                         {
-                            maybe_get_off_rein_fast(hwnd, riding, &cached_prefs);
+                            maybe_get_off_rein_fast(&shared, hwnd, riding, &cached_prefs, &mut new_attempt);
                             maybe_switch_ammo_fast(hwnd, &cached_prefs, &mut ammo);
                             send_key_down_up(hwnd, vk);
                             if click_active {
@@ -640,11 +714,12 @@ fn run_ahk_loop(shared: Arc<SharedState>) {
                 _ => {
                     // Speed Boost
                     let mut ammo = false;
+                    let mut new_attempt = true;
                     while is_vk_down(vk) && shared.main_active.load(Ordering::Relaxed) {
                         if let Some((hwnd, riding)) =
                             hot_spam_state(&shared, cached_prefs.stop_with_chat)
                         {
-                            maybe_get_off_rein_fast(hwnd, riding, &cached_prefs);
+                            maybe_get_off_rein_fast(&shared, hwnd, riding, &cached_prefs, &mut new_attempt);
                             maybe_switch_ammo_fast(hwnd, &cached_prefs, &mut ammo);
                             post_key_down(hwnd, vk);
                             if click_active {
@@ -667,6 +742,31 @@ fn run_ahk_loop(shared: Arc<SharedState>) {
 // =========================================================================
 // 3. AUTOBUFF SKILLS & AUTOBUFF STUFFS (Main Status)
 // =========================================================================
+/// Buffs the game refuses under Quagmire / Decrease AGI. Only these are skipped, not the queue.
+fn buff_is_blocked(id: u32, quagmire: bool, dec_agi: bool) -> bool {
+    (quagmire
+        && matches!(
+            id,
+            sid::CONCENTRATION
+                | sid::INC_AGI
+                | sid::TRUESIGHT
+                | sid::ADRENALINE
+                | sid::SPEARQUICKEN
+                | sid::ONEHANDQUICKEN
+                | sid::WINDWALK
+                | sid::TWOHANDQUICKEN
+        ))
+        || (dec_agi
+            && matches!(
+                id,
+                sid::TWOHANDQUICKEN
+                    | sid::ADRENALINE
+                    | sid::ADRENALINE2
+                    | sid::ONEHANDQUICKEN
+                    | sid::SPEARQUICKEN
+            ))
+}
+
 fn run_autobuff_loop(shared: Arc<SharedState>) {
     while !shared.shutdown.load(Ordering::Relaxed) {
         if !shared.main_active.load(Ordering::Relaxed) {
@@ -686,7 +786,7 @@ fn run_autobuff_loop(shared: Arc<SharedState>) {
             continue;
         }
 
-        let in_city = is_in_city(&shared, &snap.current_map);
+        let in_city = shared.is_city(&snap.current_map);
         let can_buff = !snap.has_status(sid::ANTI_BOT)
             && !(snap.open_chat && prof.user_preferences.stop_with_chat)
             && !(prof.user_preferences.stop_buffs_city && in_city);
@@ -710,32 +810,8 @@ fn run_autobuff_loop(shared: Arc<SharedState>) {
                     if already_active {
                         continue;
                     }
-                    if found_quag
-                        && matches!(
-                            id,
-                            sid::CONCENTRATION
-                                | sid::INC_AGI
-                                | sid::TRUESIGHT
-                                | sid::ADRENALINE
-                                | sid::SPEARQUICKEN
-                                | sid::ONEHANDQUICKEN
-                                | sid::WINDWALK
-                                | sid::TWOHANDQUICKEN
-                        )
-                    {
-                        break;
-                    }
-                    if found_dec_agi
-                        && matches!(
-                            id,
-                            sid::TWOHANDQUICKEN
-                                | sid::ADRENALINE
-                                | sid::ADRENALINE2
-                                | sid::ONEHANDQUICKEN
-                                | sid::SPEARQUICKEN
-                        )
-                    {
-                        break;
+                    if buff_is_blocked(id, found_quag, found_dec_agi) {
+                        continue;
                     }
                     let live = read_snap(&shared);
                     if live.current_hp >= MINIMUM_HP_TO_RECOVER {
@@ -764,31 +840,8 @@ fn run_autobuff_loop(shared: Arc<SharedState>) {
                 if already_active {
                     continue;
                 }
-                if found_quag
-                    && matches!(
-                        id,
-                        sid::CONCENTRATION
-                            | sid::INC_AGI
-                            | sid::TRUESIGHT
-                            | sid::ADRENALINE
-                            | sid::SPEARQUICKEN
-                            | sid::ONEHANDQUICKEN
-                            | sid::WINDWALK
-                    )
-                {
-                    break;
-                }
-                if found_dec_agi
-                    && matches!(
-                        id,
-                        sid::TWOHANDQUICKEN
-                            | sid::ADRENALINE
-                            | sid::ADRENALINE2
-                            | sid::ONEHANDQUICKEN
-                            | sid::SPEARQUICKEN
-                    )
-                {
-                    break;
+                if buff_is_blocked(id, found_quag, found_dec_agi) {
+                    continue;
                 }
                 let live = read_snap(&shared);
                 if live.current_hp >= MINIMUM_HP_TO_RECOVER {
@@ -827,7 +880,7 @@ fn run_autoswitch_loop(shared: Arc<SharedState>) {
             continue;
         }
 
-        let in_city = is_in_city(&shared, &snap.current_map);
+        let in_city = shared.is_city(&snap.current_map);
         let can_switch = !snap.has_status(sid::ANTI_BOT)
             && !(snap.open_chat && prof.user_preferences.stop_with_chat)
             && !(prof.user_preferences.stop_buffs_city && in_city);
@@ -899,6 +952,7 @@ fn run_atkdef_loop(shared: Arc<SharedState>) {
 
             let mut equipped_atk = false;
             let mut ammo = false;
+            let mut new_attempt = true;
             let ahk_delay = lane.ahk_delay as u64;
             let sw_delay = lane.switch_delay as u64;
 
@@ -920,7 +974,7 @@ fn run_atkdef_loop(shared: Arc<SharedState>) {
                     equipped_atk = true;
                 }
 
-                maybe_get_off_rein_fast(hwnd, riding, &cached_prefs);
+                maybe_get_off_rein_fast(&shared, hwnd, riding, &cached_prefs, &mut new_attempt);
                 post_key_down(hwnd, vk);
                 if lane.key_spammer_with_click {
                     maybe_switch_ammo_fast(hwnd, &cached_prefs, &mut ammo);
@@ -1017,7 +1071,13 @@ fn execute_macro_chains(
 // =========================================================================
 // 7. STATUS RECOVERY & DEBUFFS RECOVERY (Main Status)
 // =========================================================================
+fn cure_ready(last: Option<&Instant>, cooldown: Duration, now: Instant) -> bool {
+    last.map_or(true, |t| now.duration_since(*t) >= cooldown)
+}
+
 fn run_debuffs_loop(shared: Arc<SharedState>) {
+    // One cooldown per key: a single potion often cures several statuses.
+    let mut last_use: HashMap<u32, Instant> = HashMap::new();
     while !shared.shutdown.load(Ordering::Relaxed) {
         if !shared.main_active.load(Ordering::Relaxed) {
             thread::sleep(Duration::from_millis(50));
@@ -1026,19 +1086,22 @@ fn run_debuffs_loop(shared: Arc<SharedState>) {
 
         let snap = read_snap(&shared);
         let prof = read_prof(&shared);
+        let cooldown = Duration::from_millis(prof.user_preferences.cure_cooldown_ms as u64);
         if snap.connected
             && snap.hwnd != 0
             && !snap.has_status(sid::ANTI_BOT)
             && !(snap.open_chat && prof.user_preferences.stop_with_chat)
         {
             for active in snap.active_statuses() {
-                let st_key = prof.status_recovery.buff_mapping.get(active);
-                if st_key.is_valid() {
-                    post_if_no_alt(snap.hwnd, st_key);
-                }
-                let db_key = prof.debuffs_recovery.buff_mapping.get(active);
-                if db_key.is_valid() {
-                    post_if_no_alt(snap.hwnd, db_key);
+                for map in [&prof.status_recovery.buff_mapping, &prof.debuffs_recovery.buff_mapping] {
+                    let key = map.get(active);
+                    let now = Instant::now();
+                    if key.is_valid()
+                        && cure_ready(last_use.get(&key.0), cooldown, now)
+                        && post_if_no_alt(snap.hwnd, key)
+                    {
+                        last_use.insert(key.0, now);
+                    }
                 }
             }
         }
@@ -1072,7 +1135,7 @@ fn run_skill_timer_loop(shared: Arc<SharedState>) {
 
         let snap = read_snap(&shared);
         let prof = read_prof(&shared);
-        let in_city = is_in_city(&shared, &snap.current_map);
+        let in_city = shared.is_city(&snap.current_map);
         let allowed = snap.connected
             && snap.hwnd != 0
             && !snap.has_status(sid::ANTI_BOT)
@@ -1130,5 +1193,54 @@ fn run_custom_loop(shared: Arc<SharedState>) {
         }
 
         thread::sleep(Duration::from_millis(40));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dead_character_never_pots() {
+        let shared = SharedState::new(Profile::new("T"), Vec::new());
+        shared.heal_active.store(true, Ordering::SeqCst);
+        let set_hp = |hp| {
+            let mut s = shared.snapshot.write().unwrap();
+            s.connected = true;
+            s.hwnd = 1;
+            s.max_hp = 100;
+            s.current_hp = hp;
+        };
+        set_hp(0);
+        assert!(can_continue_heal(&shared).is_none());
+        set_hp(1);
+        assert!(can_continue_heal(&shared).is_some());
+    }
+
+    #[test]
+    fn ygg_head_start_is_bounded() {
+        let t = Instant::now();
+        let mut since = None;
+        assert!(within_head_start(&mut since, true, t));
+        assert!(!within_head_start(&mut since, true, t + YGG_HEAD_START));
+        assert!(!within_head_start(&mut since, false, t + YGG_HEAD_START));
+        assert!(within_head_start(&mut since, true, t + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn only_the_refused_buffs_are_blocked() {
+        assert!(buff_is_blocked(sid::INC_AGI, true, false));
+        assert!(buff_is_blocked(sid::ADRENALINE2, false, true));
+        assert!(!buff_is_blocked(sid::INC_AGI, false, true));
+        assert!(!buff_is_blocked(sid::OVERTHRUST, true, true));
+    }
+
+    #[test]
+    fn cure_respects_cooldown() {
+        let t = Instant::now();
+        let cd = Duration::from_millis(200);
+        assert!(cure_ready(None, cd, t));
+        assert!(!cure_ready(Some(&t), cd, t + Duration::from_millis(199)));
+        assert!(cure_ready(Some(&t), cd, t + cd));
     }
 }

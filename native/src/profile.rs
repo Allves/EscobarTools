@@ -120,6 +120,40 @@ pub struct UserPreferences {
     pub ammo2_key: WpfKey,
     #[serde(default)]
     pub stop_spammers_bot: bool,
+    /// Minimum time before the same status-cure key is pressed again.
+    #[serde(default = "default_cure_cooldown")]
+    pub cure_cooldown_ms: u32,
+}
+
+fn default_cure_cooldown() -> u32 { 200 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ReinConfig {
+    pub auto_mount: bool,
+    pub idle_seconds: u32,
+    pub dismount_on_wing: bool,
+    pub fly_wing_key: WpfKey,
+    pub unlimited_wing_key: WpfKey,
+    /// Counted from the rein press.
+    pub wing_wait_ms: u32,
+    pub dismount_on_keys: bool,
+    pub dismount_keys: [WpfKey; 3],
+}
+
+impl Default for ReinConfig {
+    fn default() -> Self {
+        Self {
+            auto_mount: false,
+            idle_seconds: 3,
+            dismount_on_wing: false,
+            fly_wing_key: WpfKey::NONE,
+            unlimited_wing_key: WpfKey::NONE,
+            wing_wait_ms: 150,
+            dismount_on_keys: false,
+            dismount_keys: [WpfKey::NONE; 3],
+        }
+    }
 }
 
 fn default_end_key() -> String {
@@ -142,6 +176,7 @@ impl Default for UserPreferences {
             ammo1_key: WpfKey::NONE,
             ammo2_key: WpfKey::NONE,
             stop_spammers_bot: false,
+            cure_cooldown_ms: default_cure_cooldown(),
         }
     }
 }
@@ -610,6 +645,7 @@ pub struct Profile {
     pub auto_switch_heal: AutoSwitchHealConfig,
     pub custom: CustomConfig,
     pub key_macros: crate::keymacro::KeyMacroConfig,
+    pub rein: ReinConfig,
 }
 
 impl Profile {
@@ -632,6 +668,7 @@ impl Profile {
             auto_switch_heal: AutoSwitchHealConfig::default(),
             custom: CustomConfig::default(),
             key_macros: Default::default(),
+            rein: Default::default(),
         }
     }
 
@@ -769,6 +806,11 @@ impl Profile {
                 p.key_macros = parsed;
             }
         }
+        if let Some(v) = Self::extract_section(&root, "Rein", "Rein") {
+            if let Ok(parsed) = serde_json::from_value(v) {
+                p.rein = parsed;
+            }
+        }
 
         p.migrate_and_prune();
         Ok(p)
@@ -896,6 +938,7 @@ impl Profile {
         let atkdef_val = serde_json::to_value(&self.atk_def).unwrap();
         let custom_val = serde_json::to_value(&self.custom).unwrap();
         let keymacro_val = serde_json::to_value(&self.key_macros).unwrap();
+        let rein_val = serde_json::to_value(&self.rein).unwrap();
         let asheal_val = serde_json::to_value(&self.auto_switch_heal).unwrap();
 
         let mut as_obj = Map::new();
@@ -927,6 +970,7 @@ impl Profile {
         root.insert("AutoSwitchHeal".to_string(), encode_str(asheal_val));
         root.insert("Custom".to_string(), encode_str(custom_val));
         root.insert("KeyMacros".to_string(), encode_str(keymacro_val));
+        root.insert("Rein".to_string(), encode_str(rein_val));
 
         let pretty = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
         fs::write(path, pretty).map_err(|e| e.to_string())

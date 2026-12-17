@@ -3,6 +3,12 @@
 ## [Não lançado]
 
 - **Macro Livre** (aba *Macros*): editor tecla → delay → tecla com `Click`, gravação com tempos reais, modos *uma vez*, *N vezes* (até 50) e *enquanto segurar*, tempo *Exato* ou *AHK (Sleep)* e tecla própria de ON/OFF.
+- **Rédea** (aba própria): Asa de Mosca e Asa Ilimitada montado (desmonta, espera e usa a asa), desmontar por até 3 teclas de skill e montar sozinho após X segundos sem apertar nada (desligado por padrão).
+- **Desmontar ao atacar:** a tecla da Rédea agora é apertada uma vez, com uma única nova tentativa após 600 ms, para não remontar durante o spam.
+- **Yggdrasil:** funciona separada da poção normal e tem preferência sobre ela. Nenhuma poção é usada com o personagem morto.
+- **Debuffs:** cooldown ajustável para repetir a mesma tecla de cura (200 ms por padrão).
+- **Autobuff:** com Quagmire ou Diminuir Agilidade, só os buffs bloqueados são pulados; os demais continuam.
+- **Cidade:** endereço do mapa do EddaWorld incluído e lista de cidades ampliada, para as pausas na cidade funcionarem.
 - **Correção:** nos temas claros, os nomes dos perfis (e outros textos em negrito, como `HP`/`SP` e os servidores) apareciam em branco.
 
 ## [v1.0.0] - 15/12/2026
