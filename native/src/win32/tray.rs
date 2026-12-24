@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     DispatchMessageW, EnumWindows, GetCursorPos, GetMessageW, GetWindow, GetWindowThreadProcessId,
-    IsWindowVisible, LoadIconW, PostMessageW, PostThreadMessageW, RegisterClassW,
+    IsIconic, IsWindowVisible, LoadIconW, PostMessageW, PostThreadMessageW, RegisterClassW,
     SetForegroundWindow, ShowWindow, TrackPopupMenu, TranslateMessage, GW_OWNER, IDI_APPLICATION,
     MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SW_HIDE, SW_RESTORE, SW_SHOW,
     TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND,
@@ -211,6 +211,11 @@ impl SystemTray {
         Self { join_handle: handle }
     }
 
+    /// False if the icon was not created: hiding the window then would leave no way back.
+    pub fn is_ready() -> bool {
+        TRAY_HWND.load(Ordering::Acquire) != 0
+    }
+
     pub fn ensure_app_hwnd(&self) {
         if APP_HWND.load(Ordering::Relaxed) == 0 {
             let hwnd = find_own_main_hwnd();
@@ -271,7 +276,9 @@ unsafe fn restore_main_window() {
     let hwnd = APP_HWND.load(Ordering::Acquire);
     if hwnd != 0 {
         ShowWindow(hwnd as HWND, SW_SHOW);
-        ShowWindow(hwnd as HWND, SW_RESTORE);
+        if IsIconic(hwnd as HWND) != 0 {
+            ShowWindow(hwnd as HWND, SW_RESTORE);
+        }
         SetForegroundWindow(hwnd as HWND);
     }
     if let Some(rt) = TRAY_CTX.get() {

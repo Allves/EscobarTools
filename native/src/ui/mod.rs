@@ -648,6 +648,8 @@ pub struct EscobarApp {
     pub use_system_font: bool,
     pub minimize_to_tray: bool,
     was_minimized: bool,
+    /// The "still running" notice shows once per session.
+    tray_hint_shown: bool,
 
     // Grouped sub-tab states
     pub home_subtab: usize,     // 0=Autopot, 1=Yggdrasil, 2=AutoSwitch Heal, 3=Skill Timer
@@ -754,6 +756,7 @@ impl EscobarApp {
             use_system_font: app_state.use_system_font,
             minimize_to_tray: app_state.minimize_to_tray,
             was_minimized: false,
+            tray_hint_shown: false,
             home_subtab: 0,
             autobuff_subtab: 0,
             macros_subtab: 0,
@@ -1669,6 +1672,25 @@ impl eframe::App for EscobarApp {
             self.tray.hide_to_tray();
         }
         self.was_minimized = minimized;
+
+        // The close button also goes to the tray, so the price monitor keeps running.
+        // "Sair" in the tray menu sets `shutdown` first and really closes.
+        if ctx.input(|i| i.viewport().close_requested())
+            && self.minimize_to_tray
+            && !self.engine.shared.shutdown.load(Ordering::SeqCst)
+            && SystemTray::is_ready()
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.tray.hide_to_tray();
+            if !self.tray_hint_shown {
+                self.tray_hint_shown = true;
+                SystemTray::show_notice(
+                    "O EscobarTools continua aberto",
+                    "Ele está na bandeja, perto do relógio. Para encerrar, clique com o botão direito no ícone e em Sair.",
+                    None,
+                );
+            }
+        }
 
         // Throttle OpenGL repaints when EscobarTools is behind Ragnarok so we don't contend
         // with the game's GPU / Windows DWM compositor! (Global hotkeys toggle independently in <0.1ms.)
