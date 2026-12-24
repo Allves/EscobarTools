@@ -1,6 +1,6 @@
 //! Rédea: one press per dismount (the same key mounts and dismounts), Fly Wing while mounted,
 //! dismount on chosen skill keys and auto-mount after a period without input.
-use super::{sleep_cancellable, SharedState, HOT_FLAG_ANTI_BOT, HOT_FLAG_CONNECTED, HOT_FLAG_OPEN_CHAT, HOT_FLAG_RIDING};
+use super::{sleep_cancellable, SharedState, HOT_FLAG_VERIFICATION, HOT_FLAG_CONNECTED, HOT_FLAG_OPEN_CHAT, HOT_FLAG_RIDING};
 use crate::profile::ReinConfig;
 use crate::win32::input::{
     any_input_down, foreground_hwnd, is_alt_down, is_vk_down, post_held_key_press, post_key_tap_1ms,
@@ -75,12 +75,12 @@ fn is_riding(shared: &SharedState) -> bool {
     shared.hot_flags.load(Ordering::Acquire) & HOT_FLAG_RIDING != 0
 }
 
-/// Window handle, only while the player is really in the game: focused, chat closed, no anti-bot.
+/// Window handle, only while the player is really in the game: focused, chat closed, no verification.
 fn playable_hwnd(shared: &SharedState) -> Option<isize> {
     let flags = shared.hot_flags.load(Ordering::Acquire);
     let hwnd = shared.hot_hwnd.load(Ordering::Relaxed);
     let ok = flags & HOT_FLAG_CONNECTED != 0
-        && flags & (HOT_FLAG_ANTI_BOT | HOT_FLAG_OPEN_CHAT) == 0
+        && flags & (HOT_FLAG_VERIFICATION | HOT_FLAG_OPEN_CHAT) == 0
         && hwnd != 0
         && foreground_hwnd() == hwnd;
     ok.then_some(hwnd)

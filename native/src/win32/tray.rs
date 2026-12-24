@@ -30,7 +30,7 @@ const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 const TRAY_ICON_ID: u32 = 1;
 
 const CMD_OPEN: usize = 1001;
-const CMD_TOGGLE_BOT: usize = 1002;
+const CMD_TOGGLE_AUTO: usize = 1002;
 const CMD_TOGGLE_HEAL: usize = 1003;
 const CMD_EXIT: usize = 1004;
 const CMD_MONITOR_HOUR: usize = 1005;
@@ -185,11 +185,11 @@ impl SystemTray {
                 while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
                     if msg.message == WM_TRAY_UPDATE_TIP {
                         if let Some(rt) = TRAY_CTX.get() {
-                            let bot = rt.shared.main_active.load(Ordering::Relaxed);
+                            let auto = rt.shared.main_active.load(Ordering::Relaxed);
                             let heal = rt.shared.heal_active.load(Ordering::Relaxed);
                             let tip = format!(
-                                "EscobarTools — BOT {} | HEAL {}",
-                                if bot { "ON" } else { "OFF" },
+                                "EscobarTools — AUTO {} | HEAL {}",
+                                if auto { "ON" } else { "OFF" },
                                 if heal { "ON" } else { "OFF" }
                             );
                             nid.uFlags = NIF_TIP;
@@ -209,11 +209,6 @@ impl SystemTray {
             .ok();
 
         Self { join_handle: handle }
-    }
-
-    /// False if the icon was not created: hiding the window then would leave no way back.
-    pub fn is_ready() -> bool {
-        TRAY_HWND.load(Ordering::Acquire) != 0
     }
 
     pub fn ensure_app_hwnd(&self) {
@@ -292,7 +287,7 @@ unsafe fn show_tray_context_menu(tray_hwnd: HWND) {
         return;
     }
 
-    let (bot_on, heal_on) = TRAY_CTX
+    let (auto_on, heal_on) = TRAY_CTX
         .get()
         .map(|rt| {
             (
@@ -303,7 +298,7 @@ unsafe fn show_tray_context_menu(tray_hwnd: HWND) {
         .unwrap_or((false, false));
 
     let lbl_open = wide("Abrir EscobarTools");
-    let lbl_bot = wide(if bot_on { "BOT: Ligado (desligar)" } else { "BOT: Desligado (ligar)" });
+    let lbl_auto = wide(if auto_on { "AUTO: Ligado (desligar)" } else { "AUTO: Desligado (ligar)" });
     let lbl_heal = wide(if heal_on { "HEAL: Ligado (desligar)" } else { "HEAL: Desligado (ligar)" });
     let lbl_hour = wide("Monitor de Preços: pausar por 1 hora");
     let lbl_pause = wide("Monitor de Preços: pausar até eu retomar");
@@ -314,9 +309,9 @@ unsafe fn show_tray_context_menu(tray_hwnd: HWND) {
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
     AppendMenuW(
         menu,
-        MF_STRING | if bot_on { MF_CHECKED } else { MF_UNCHECKED },
-        CMD_TOGGLE_BOT,
-        lbl_bot.as_ptr(),
+        MF_STRING | if auto_on { MF_CHECKED } else { MF_UNCHECKED },
+        CMD_TOGGLE_AUTO,
+        lbl_auto.as_ptr(),
     );
     AppendMenuW(
         menu,
@@ -380,7 +375,7 @@ unsafe extern "system" fn tray_wnd_proc(
             let cmd = wparam & 0xFFFF;
             match cmd {
                 CMD_OPEN => restore_main_window(),
-                CMD_TOGGLE_BOT => {
+                CMD_TOGGLE_AUTO => {
                     if let Some(rt) = TRAY_CTX.get() {
                         if rt.shared.main_active.load(Ordering::Relaxed) {
                             rt.shared.main_active.store(false, Ordering::SeqCst);

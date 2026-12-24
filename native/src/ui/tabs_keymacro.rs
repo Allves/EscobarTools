@@ -52,7 +52,7 @@ pub fn render(app: &mut EscobarApp, ui: &mut egui::Ui) {
                     .fill(if on { COLOR_ON } else { COLOR_OFF })
                     .corner_radius(CornerRadius::same(6)),
             )
-            .on_hover_text("Independente do BOT ON/OFF. Só age com a janela do jogo em foco.")
+            .on_hover_text("Independente do AUTO ON/OFF. Só age com a janela do jogo em foco.")
             .clicked()
         {
             keymacro::set_active(!on);

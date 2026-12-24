@@ -362,15 +362,6 @@ fn status(ui: &mut egui::Ui, p: &ThemePalette, m: &Arc<Monitor>, s: &Store, st: 
         if let Some(e) = &s.last_error {
             ui.colored_label(COLOR_OFF, e);
         }
-        if m.migrated > 0 {
-            ui.colored_label(
-                p.warn_fg,
-                format!(
-                    "{} do Monitor Edda. Feche o app antigo para não receber avisos em dobro.",
-                    plural(m.migrated as u64, "alerta trazido", "alertas trazidos")
-                ),
-            );
-        }
     });
 }
 
@@ -802,7 +793,7 @@ fn options(ui: &mut egui::Ui, p: &ThemePalette, m: &Arc<Monitor>, s: &Store, st:
         card_frame(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
             title(ui, "Avisos do Windows");
-            muted(ui, p, "Os alertas valem para todos os perfis e funcionam com o BOT desligado, mas só com o EscobarTools aberto. Ele pode ficar na bandeja, perto do relógio.");
+            muted(ui, p, "Os alertas valem para todos os perfis e funcionam com o AUTO desligado, mas só com o EscobarTools aberto. Ele pode ficar na bandeja, perto do relógio.");
             if ui.button("Testar notificação").clicked() {
                 monitor::test_notice();
                 st.tell("Enviada. Se não apareceu, veja se o Não incomodar do Windows está ligado.", false);

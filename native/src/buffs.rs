@@ -186,7 +186,7 @@ pub mod status_id {
     pub const DEX_BISCUIT_STICK: u32 = 2039;
     pub const LUK_BISCUIT_STICK: u32 = 2040;
     pub const FULL_PROTECTION: u32 = 2045;
-    pub const ANTI_BOT: u32 = 5020;
+    pub const VERIFICATION: u32 = 5020;
 
     pub fn is_warm_variant(id: u32) -> bool {
         matches!(id, SG_WARM | WARM | MOON_WARM | STAR_WARM)
@@ -555,7 +555,6 @@ pub fn parse_status_id_str(s: &str) -> Option<u32> {
         "SG_WARM" => Some(sid::SG_WARM),
         "MOON_WARM" => Some(sid::MOON_WARM),
         "STAR_WARM" => Some(sid::STAR_WARM),
-        "ANTI_BOT" => Some(sid::ANTI_BOT),
         "RIDDING" => Some(sid::RIDDING),
         "QUAGMIRE" => Some(sid::QUAGMIRE),
         "COMPETITIVA" => Some(sid::COMPETITIVA),

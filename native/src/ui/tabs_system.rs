@@ -112,10 +112,10 @@ pub fn render_config(app: &mut EscobarApp, ctx: &egui::Context, ui: &mut egui::U
                 if ui
                     .checkbox(
                         &mut app.minimize_to_tray,
-                        "Minimizar e fechar (X) vão para a bandeja",
+                        "Minimizar para a bandeja do sistema",
                     )
                     .on_hover_text(
-                        "O EscobarTools continua funcionando no ícone ao lado do relógio. Para encerrar, clique com o botão direito nele e em Sair",
+                        "Ao minimizar, recolhe o EscobarTools para o ícone ao lado do relógio. O X encerra o programa",
                     )
                     .changed()
                 {

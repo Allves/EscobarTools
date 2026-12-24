@@ -80,8 +80,6 @@ pub struct Monitor {
     pub reference: Job<u64, Reference>,
     icons: Mutex<HashMap<u64, IconState>>,
     icon_queue: Mutex<Sender<u64>>,
-    /// quantos alertas vieram do antigo Monitor Edda nesta abertura
-    pub migrated: usize,
 }
 
 fn read_store(file: &Path) -> Option<Store> {
@@ -90,24 +88,19 @@ fn read_store(file: &Path) -> Option<Store> {
     Some(s)
 }
 
-/// Devolve os dados e quantos alertas foram trazidos do app antigo.
-fn load(file: &Path, old_app: Option<&Path>) -> (Store, usize) {
+/// Na primeira abertura, aproveita os alertas do app antigo, se houver.
+fn load(file: &Path, old_app: Option<&Path>) -> Store {
     if file.exists() {
-        return (
-            read_store(file).unwrap_or_else(|| {
+        return read_store(file).unwrap_or_else(|| {
                 // guarda o arquivo ilegível em vez de sobrescrevê-lo
                 let _ = fs::rename(file, file.with_extension("ilegivel.json"));
                 Store {
                     last_error: Some("Os alertas salvos não puderam ser lidos; uma cópia foi guardada na pasta do EscobarTools.".into()),
                     ..Default::default()
                 }
-            }),
-            0,
-        );
+            });
     }
-    let old = old_app.and_then(read_store).unwrap_or_default();
-    let count = old.alerts.len();
-    (old, count)
+    old_app.and_then(read_store).unwrap_or_default()
 }
 
 fn old_app_file() -> Option<PathBuf> {
@@ -117,7 +110,8 @@ fn old_app_file() -> Option<PathBuf> {
 impl Monitor {
     pub fn new(base_dir: &Path, old_app: Option<&Path>) -> (Self, Receiver<u64>) {
         let file = base_dir.join(FILE);
-        let (store, migrated) = load(&file, old_app);
+        let first_run = !file.exists();
+        let store = load(&file, old_app);
         let (tx, rx) = channel();
         let m = Self {
             store: Mutex::new(Arc::new(store)),
@@ -130,9 +124,8 @@ impl Monitor {
             reference: Job::new(),
             icons: Mutex::new(HashMap::new()),
             icon_queue: Mutex::new(tx),
-            migrated,
         };
-        if migrated > 0 {
+        if first_run && !m.store().alerts.is_empty() {
             let _ = m.save(&m.store());
         }
         (m, rx)
@@ -498,10 +491,10 @@ mod tests {
         let data = json!({"alerts":[alert()],"settings":{"intervalMin":5,"advanced":true},"known":{"k":1}});
         fs::write(&old, data.to_string()).unwrap();
         let (m, _rx) = Monitor::new(&d, Some(&old));
-        assert_eq!((m.migrated, m.store().alerts.len(), m.store().settings.interval_min), (1, 1, 15));
+        assert_eq!((m.store().alerts.len(), m.store().settings.interval_min), (1, 15));
         m.delete_alert("a").unwrap();
         let (again, _rx) = Monitor::new(&d, Some(&old));
-        assert_eq!((again.migrated, again.store().alerts.len()), (0, 0));
+        assert_eq!(again.store().alerts.len(), 0);
         assert!(old.exists(), "o arquivo do app antigo não é tocado");
         let _ = fs::remove_dir_all(d);
     }

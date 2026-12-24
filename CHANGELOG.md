@@ -1,12 +1,16 @@
 # Changelog
 
+## [v1.1.1] - 24/12/2026
+
+- O botão principal de ligar e desligar agora se chama **AUTO**.
+- **Monitor de Preços:** removida a mensagem sobre o Monitor Edda.
+
 ## [v1.1.0] - 24/12/2026
 
 - **Monitor de Preços** (aba nova): avisa quando um item aparece no mercado do Edda World por um preço máximo, abaixo do preço de mercado ou sempre que estiver à venda, com filtros de refino, cartas e quantidade. Inclui busca no mercado, histórico, pausa, horário de silêncio, importar e exportar. Clicar no aviso do Windows copia o `@abrirloja`.
-  - Só consulta o site com algum alerta ativo ou ao abrir a busca, e no máximo a cada 15 minutos nas consultas automáticas. Funciona com o BOT desligado, enquanto o EscobarTools estiver aberto.
+  - Só consulta o site com algum alerta ativo ou ao abrir a busca, e no máximo a cada 15 minutos nas consultas automáticas. Funciona com o AUTO desligado, enquanto o EscobarTools estiver aberto.
   - Alertas do antigo Monitor Edda são trazidos na primeira abertura.
 - **Macro Livre** (aba *Macros*): editor tecla → delay → tecla com `Click`, gravação com tempos reais, modos *uma vez*, *N vezes* (até 50) e *enquanto segurar*, tempo *Exato* ou *AHK (Sleep)* e tecla própria de ON/OFF.
-- **Fechar (X)** agora manda o EscobarTools para a bandeja, como o minimizar. Para encerrar, use *Sair* no ícone perto do relógio. Dá para desligar isso em *Ajustes*.
 - **Rédea** (aba própria): Asa de Mosca e Asa Ilimitada montado (desmonta, espera e usa a asa), desmontar por até 3 teclas de skill e montar sozinho após X segundos sem apertar nada (desligado por padrão).
 - **Desmontar ao atacar:** a tecla da Rédea agora é apertada uma vez, com uma única nova tentativa após 600 ms, para não remontar durante o spam.
 - **Yggdrasil:** funciona separada da poção normal e tem preferência sobre ela. Nenhuma poção é usada com o personagem morto.
@@ -26,6 +30,6 @@ Lançamento oficial do **EscobarTools** (nativo em Rust + egui).
 - **Macros dinâmicos:** `ATK × DEF`, `Macro Songs` e `Macro Switch` com adição/remoção ilimitada de blocos e recolhimento automático de blocos vazios.
 - **Perfis:** criar, duplicar, renomear e remover perfis na pasta `Profile/`, carregando automaticamente o último perfil utilizado (`app_state.json`).
 - **8 temas integrados** (4 escuros com *Edda* como padrão: *Edda*, *Midnight*, *Darcula*, *One Dark Pro*; e 4 claros: *Desert Sage*, *Rose Blush*, *Nordic Snow*, *Latte Mint*) + opção de fonte (**Segoe UI** ou **egui padrão**).
-- **Minimizar para a bandeja do sistema (System Tray)** com menu de contexto (`Abrir`, `BOT ON/OFF`, `HEAL ON/OFF` e `Sair`).
-- **Badges ao vivo na barra superior** (mapa atual, `Cidade`, `Chat`, `Rédea`, `Anti-Bot`), clique direito para limpar qualquer tecla e detector de conflito de teclas.
+- **Minimizar para a bandeja do sistema (System Tray)** com menu de contexto (`Abrir`, `AUTO ON/OFF`, `HEAL ON/OFF` e `Sair`).
+- **Badges ao vivo na barra superior** (mapa atual, `Cidade`, `Chat`, `Rédea`, `Verificação`), clique direito para limpar qualquer tecla e detector de conflito de teclas.
 - **Auto-atualizador nativo** via GitHub Releases preservando perfis, servidores customizados e preferências.

@@ -18,7 +18,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const HOT_FLAG_CONNECTED: u32 = 1 << 0;
-const HOT_FLAG_ANTI_BOT: u32 = 1 << 1;
+const HOT_FLAG_VERIFICATION: u32 = 1 << 1;
 const HOT_FLAG_OPEN_CHAT: u32 = 1 << 2;
 const HOT_FLAG_RIDING: u32 = 1 << 3;
 
@@ -62,8 +62,8 @@ impl SharedState {
         if snap.connected && snap.hwnd != 0 {
             flags |= HOT_FLAG_CONNECTED;
         }
-        if snap.has_status(sid::ANTI_BOT) {
-            flags |= HOT_FLAG_ANTI_BOT;
+        if snap.has_status(sid::VERIFICATION) {
+            flags |= HOT_FLAG_VERIFICATION;
         }
         if snap.open_chat {
             flags |= HOT_FLAG_OPEN_CHAT;
@@ -255,7 +255,7 @@ fn sleep_cancellable(ms: u64, flag: &AtomicBool, shutdown: &AtomicBool) {
 }
 
 /// Pure lock-free atomic read (~1ns, zero RwLock contention) for hot spam/combat loops.
-/// Returns `Some((hwnd, is_riding))` if connected and neither AntiBot nor (OpenChat && stop_with_chat) is active.
+/// Returns `Some((hwnd, is_riding))` if connected and neither the verification nor (OpenChat && stop_with_chat) is active.
 #[inline]
 fn hot_spam_state(shared: &SharedState, stop_with_chat: bool) -> Option<(isize, bool)> {
     let flags = shared.hot_flags.load(Ordering::Acquire);
@@ -266,7 +266,7 @@ fn hot_spam_state(shared: &SharedState, stop_with_chat: bool) -> Option<(isize, 
     if hwnd == 0 {
         return None;
     }
-    if (flags & HOT_FLAG_ANTI_BOT) != 0 || ((flags & HOT_FLAG_OPEN_CHAT) != 0 && stop_with_chat) {
+    if (flags & HOT_FLAG_VERIFICATION) != 0 || ((flags & HOT_FLAG_OPEN_CHAT) != 0 && stop_with_chat) {
         return None;
     }
     Some((hwnd, (flags & HOT_FLAG_RIDING) != 0))
@@ -333,7 +333,7 @@ fn run_autopot_loop(shared: Arc<SharedState>) {
         ygg_goes_first(&shared, &snap);
 
         let can_heal = snap.current_hp > 0
-            && !snap.has_status(sid::ANTI_BOT)
+            && !snap.has_status(sid::VERIFICATION)
             && !snap.has_status(sid::COMPETITIVA)
             && !(snap.open_chat && prof.user_preferences.stop_with_chat)
             && !(prof.user_preferences.stop_heal_city && in_city);
@@ -442,7 +442,7 @@ fn can_continue_heal(shared: &SharedState) -> Option<GameSnapshot> {
     let p = read_prof(shared);
     let in_city = shared.is_city(&s.current_map);
     if s.current_hp == 0
-        || s.has_status(sid::ANTI_BOT)
+        || s.has_status(sid::VERIFICATION)
         || s.has_status(sid::COMPETITIVA)
         || (s.open_chat && p.user_preferences.stop_with_chat)
         || (p.user_preferences.stop_heal_city && in_city)
@@ -787,7 +787,7 @@ fn run_autobuff_loop(shared: Arc<SharedState>) {
         }
 
         let in_city = shared.is_city(&snap.current_map);
-        let can_buff = !snap.has_status(sid::ANTI_BOT)
+        let can_buff = !snap.has_status(sid::VERIFICATION)
             && !(snap.open_chat && prof.user_preferences.stop_with_chat)
             && !(prof.user_preferences.stop_buffs_city && in_city);
 
@@ -881,7 +881,7 @@ fn run_autoswitch_loop(shared: Arc<SharedState>) {
         }
 
         let in_city = shared.is_city(&snap.current_map);
-        let can_switch = !snap.has_status(sid::ANTI_BOT)
+        let can_switch = !snap.has_status(sid::VERIFICATION)
             && !(snap.open_chat && prof.user_preferences.stop_with_chat)
             && !(prof.user_preferences.stop_buffs_city && in_city);
 
@@ -1017,7 +1017,7 @@ fn run_macros_loop(shared: Arc<SharedState>) {
         let snap = read_snap(&shared);
         if snap.connected
             && snap.hwnd != 0
-            && !snap.has_status(sid::ANTI_BOT)
+            && !snap.has_status(sid::VERIFICATION)
             && !(snap.open_chat && prof.user_preferences.stop_with_chat)
         {
             execute_macro_chains(&shared, snap.hwnd, &prof.song_macro.chain_configs);
@@ -1089,7 +1089,7 @@ fn run_debuffs_loop(shared: Arc<SharedState>) {
         let cooldown = Duration::from_millis(prof.user_preferences.cure_cooldown_ms as u64);
         if snap.connected
             && snap.hwnd != 0
-            && !snap.has_status(sid::ANTI_BOT)
+            && !snap.has_status(sid::VERIFICATION)
             && !(snap.open_chat && prof.user_preferences.stop_with_chat)
         {
             for active in snap.active_statuses() {
@@ -1138,7 +1138,7 @@ fn run_skill_timer_loop(shared: Arc<SharedState>) {
         let in_city = shared.is_city(&snap.current_map);
         let allowed = snap.connected
             && snap.hwnd != 0
-            && !snap.has_status(sid::ANTI_BOT)
+            && !snap.has_status(sid::VERIFICATION)
             && !(snap.open_chat && prof.user_preferences.stop_with_chat)
             && !(prof.user_preferences.stop_buffs_city && in_city);
 
@@ -1180,7 +1180,7 @@ fn run_custom_loop(shared: Arc<SharedState>) {
             let snap = read_snap(&shared);
             if snap.connected
                 && snap.hwnd != 0
-                && !snap.has_status(sid::ANTI_BOT)
+                && !snap.has_status(sid::VERIFICATION)
                 && !(snap.open_chat && prof.user_preferences.stop_with_chat)
             {
                 set_left_alt_key(true);
