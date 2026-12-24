@@ -1,6 +1,6 @@
 # Changelog
 
-## [Não lançado]
+## [v1.2.0] - 24/12/2026
 
 - **Temas:** 10 paletas novas, cada uma em versão escura e clara (Catppuccin, Rosé Pine, Tokyo Night, Everforest, Gruvbox, Kanagawa, Dracula, Solarized, Flexoki e Nord). O tema agora é escolhido em uma lista, com troca *Escuro/Claro* ao lado. Os 8 temas anteriores continuam.
 

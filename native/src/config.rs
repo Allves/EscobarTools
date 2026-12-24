@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const APP_NAME: &str = "EscobarTools";
-pub const APP_VERSION: &str = "v1.1.1";
+pub const APP_VERSION: &str = "v1.2.0";
 pub const GITHUB_LINK: &str = "https://github.com/Allves/EscobarTools";
 pub const LATEST_RELEASE_API_URL: &str =
     "https://api.github.com/repos/Allves/EscobarTools/releases/latest";
