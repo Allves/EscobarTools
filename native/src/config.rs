@@ -185,7 +185,7 @@ pub struct AppState {
     #[serde(default)]
     pub last_profile: Option<String>,
     #[serde(default = "default_theme_name")]
-    pub theme: String, // "midnight" (default) | "darcula" | "onedark" | "edda" | "desert" | "rose" | "nordic" | "mint"
+    pub theme: String, // `ThemeKind::id`, "edda" by default
     #[serde(default = "default_true_flag")]
     pub use_system_font: bool, // true = Segoe UI, false = egui default
     #[serde(default = "default_true_flag")]

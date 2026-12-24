@@ -8,7 +8,7 @@ Ferramenta auxiliar para Ragnarok Online (pré-renovação 99/70).
 | :---: | :---: |
 | ![Início](docs/screenshots/home.png) | ![Autobuff](docs/screenshots/autobuff.png) |
 
-| Macros (ATK × DEF, Songs e Switch) | Ajustes (8 Temas, Fonte e Bandeja) |
+| Macros (ATK × DEF, Songs e Switch) | Ajustes (28 Temas, Fonte e Bandeja) |
 | :---: | :---: |
 | ![Macros](docs/screenshots/macros.png) | ![Ajustes](docs/screenshots/settings.png) |
 
@@ -26,7 +26,7 @@ Ferramenta auxiliar para Ragnarok Online (pré-renovação 99/70).
 - **Transfer Item** (Alt + clique direito) para mover itens entre armazém e inventário.
 - **Perfis**: criar, duplicar, renomear e remover configurações na pasta `Profile`, carregando automaticamente o último perfil utilizado.
 - Pausas automáticas: na cidade, com o chat aberto e em personagem competitivo, com badges ao vivo na barra superior.
-- **8 temas** (4 escuros com *Edda* como padrão + 4 claros), escolha de fonte (`Segoe UI` ou `egui padrão`) e **minimizar para a bandeja do sistema**.
+- **28 temas** (14 escuros com *Edda* como padrão + 14 claros), escolhidos em uma lista com troca *Escuro/Claro*, escolha de fonte (`Segoe UI` ou `egui padrão`) e **minimizar para a bandeja do sistema**.
 - **Auto-atualizador integrado** via GitHub Releases preservando perfis e servidores customizados.
 
 Todos os IDs de status foram conferidos com a tabela `efstids.lub` do cliente.

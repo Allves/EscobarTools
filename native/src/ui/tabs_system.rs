@@ -2,10 +2,72 @@ use crate::buffs::skill_display_name;
 use crate::config::{save_supported_servers, ClientDto};
 use crate::profile::Profile;
 use crate::ui::{
-    card_frame, key_box, vertical_card, EscobarApp, ThemeKind, COLOR_OFF,
+    card_frame, key_box, vertical_card, EscobarApp, ThemeKind, ThemePalette, COLOR_OFF,
 };
 use crate::win32::memory::enumerate_all_windowed_process_names;
 use egui::{Color32, CornerRadius, RichText, Stroke, Vec2};
+
+/// Theme name with its 4 swatches painted in the space left before the text
+fn theme_text(kind: ThemeKind) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    job.append(
+        kind.display_name(),
+        SWATCHES_WIDTH,
+        egui::TextFormat::simple(egui::FontId::proportional(12.0), Color32::PLACEHOLDER),
+    );
+    job
+}
+
+const SWATCHES_WIDTH: f32 = 56.0;
+
+fn paint_swatches(ui: &egui::Ui, p: &ThemePalette, rect: egui::Rect, kind: ThemeKind) {
+    let left = rect.left() + ui.spacing().button_padding.x;
+    for (i, color) in kind.swatches().into_iter().enumerate() {
+        let r = egui::Rect::from_min_size(
+            egui::pos2(left + i as f32 * 12.5, rect.center().y - 5.0),
+            Vec2::splat(10.0),
+        );
+        ui.painter().rect(
+            r,
+            CornerRadius::same(2),
+            color,
+            Stroke::new(0.7_f32, p.text_muted),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// Returns the theme picked in this frame, if any
+fn theme_picker(ui: &mut egui::Ui, p: &ThemePalette, current: ThemeKind) -> Option<ThemeKind> {
+    let mut chosen = current;
+    let row_size = Vec2::new(ui.available_width(), 26.0);
+    ui.allocate_ui_with_layout(row_size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.label(RichText::new("Tema:").size(12.0).color(p.text_muted));
+        let combo = egui::ComboBox::from_id_salt("theme_cb")
+            .width(190.0)
+            .height(320.0)
+            .selected_text(theme_text(current))
+            .show_ui(ui, |ui| {
+                for kind in ThemeKind::list(current.is_light()) {
+                    let row = ui.selectable_label(kind == current, theme_text(kind));
+                    paint_swatches(ui, p, row.rect, kind);
+                    if row.clicked() {
+                        chosen = kind;
+                    }
+                }
+            });
+        paint_swatches(ui, p, combo.response.rect, current);
+
+        ui.add_space(10.0);
+        let mut light = current.is_light();
+        ui.radio_value(&mut light, false, "Escuro");
+        ui.radio_value(&mut light, true, "Claro");
+        if light != current.is_light() {
+            chosen = current.with_mode(light);
+        }
+    });
+    (chosen != current).then_some(chosen)
+}
 
 // =========================================================================
 // 1. CONFIGURAÇÕES (Aparência + Comportamento + Ordem de Autobuff Skills)
@@ -24,66 +86,8 @@ pub fn render_config(app: &mut EscobarApp, ctx: &egui::Context, ui: &mut egui::U
             );
             ui.add_space(6.0);
 
-            // Theme selector: Dark themes row + Light themes row (with 4-swatch preview!)
-            let mut chosen_theme: Option<ThemeKind> = None;
-            for (row_label, list) in [
-                ("Escuros:", ThemeKind::DARK_THEMES),
-                ("Claros:  ", ThemeKind::LIGHT_THEMES),
-            ] {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(row_label).size(11.5).color(p.text_muted));
-                    ui.add_space(4.0);
-                    for &kind in list {
-                        let selected = app.theme_kind == kind;
-                        let swatches = kind.swatches();
-                        let frame = egui::Frame::new()
-                            .fill(if selected { p.bg_selected } else { p.bg_input })
-                            .stroke(Stroke::new(
-                                if selected { 1.5_f32 } else { 1.0_f32 },
-                                if selected { p.accent_bright } else { p.border_subtle },
-                            ))
-                            .corner_radius(CornerRadius::same(6))
-                            .inner_margin(egui::Margin::symmetric(8, 4));
-                        let resp = frame
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 2.5;
-                                    for c in swatches {
-                                        let (r, _) = ui.allocate_exact_size(
-                                            Vec2::splat(10.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        ui.painter().rect_filled(r, CornerRadius::same(2), c);
-                                        ui.painter().rect_stroke(
-                                            r,
-                                            CornerRadius::same(2),
-                                            Stroke::new(0.5_f32, p.border_subtle),
-                                            egui::StrokeKind::Inside,
-                                        );
-                                    }
-                                    ui.add_space(4.0);
-                                    ui.label(
-                                        RichText::new(kind.display_name())
-                                            .size(11.5)
-                                            .strong()
-                                            .color(if selected {
-                                                p.selected_text
-                                            } else {
-                                                p.text_primary
-                                            }),
-                                    );
-                                });
-                            })
-                            .response
-                            .interact(egui::Sense::click());
-                        if resp.clicked() {
-                            chosen_theme = Some(kind);
-                        }
-                        ui.add_space(4.0);
-                    }
-                });
-                ui.add_space(3.0);
-            }
+            // Theme selector: one list plus the dark/light switch
+            let chosen_theme = theme_picker(ui, &p, app.theme_kind);
             if let Some(kind) = chosen_theme {
                 app.set_theme(ctx, kind);
             }
@@ -692,4 +696,72 @@ pub fn render_servers(app: &mut EscobarApp, ui: &mut egui::Ui) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::{apply_font, apply_theme};
+
+    /// Runs one frame of the picker, applying the choice like the app does
+    fn frame(ctx: &egui::Context, kind: &mut ThemeKind, events: Vec<egui::Event>) -> egui::FullOutput {
+        let p = kind.palette();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(460.0, 420.0))),
+            events,
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                if let Some(k) = theme_picker(ui, &p, *kind) {
+                    *kind = k;
+                    apply_theme(ctx, k);
+                }
+            });
+        })
+    }
+
+    fn click(ctx: &egui::Context, kind: &mut ThemeKind, x: f32, y: f32) {
+        let pos = egui::pos2(x, y);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(ctx, kind, vec![egui::Event::PointerMoved(pos)]);
+        frame(ctx, kind, vec![button(true)]);
+        frame(ctx, kind, vec![button(false)]);
+        frame(ctx, kind, vec![]);
+    }
+
+    /// Center of the visible text `wanted` in the last frame
+    fn find(out: &egui::FullOutput, wanted: &str) -> egui::Pos2 {
+        out.shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == wanted => Some(t.visual_bounding_rect().center()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{wanted} não apareceu"))
+    }
+
+    #[test]
+    fn picker_changes_theme_and_mode() {
+        let ctx = egui::Context::default();
+        let mut kind = ThemeKind::from_id("edda");
+        apply_theme(&ctx, kind);
+        apply_font(&ctx, true);
+        frame(&ctx, &mut kind, vec![]);
+
+        let at = find(&frame(&ctx, &mut kind, vec![]), "Edda");
+        click(&ctx, &mut kind, at.x, at.y);
+        let at = find(&frame(&ctx, &mut kind, vec![]), "Gruvbox");
+        click(&ctx, &mut kind, at.x, at.y);
+        assert_eq!(kind.id(), "gruvbox-dark");
+
+        let at = find(&frame(&ctx, &mut kind, vec![]), "Claro");
+        click(&ctx, &mut kind, at.x, at.y);
+        assert_eq!(kind.id(), "gruvbox-light");
+    }
 }

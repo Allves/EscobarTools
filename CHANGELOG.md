@@ -1,5 +1,9 @@
 # Changelog
 
+## [Não lançado]
+
+- **Temas:** 10 paletas novas, cada uma em versão escura e clara (Catppuccin, Rosé Pine, Tokyo Night, Everforest, Gruvbox, Kanagawa, Dracula, Solarized, Flexoki e Nord). O tema agora é escolhido em uma lista, com troca *Escuro/Claro* ao lado. Os 8 temas anteriores continuam.
+
 ## [v1.1.1] - 24/12/2026
 
 - O botão principal de ligar e desligar agora se chama **AUTO**.

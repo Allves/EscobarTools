@@ -13,7 +13,75 @@ pub enum ThemeKind {
     RoseBlush,  // Coolors: e4b1ab-fbc3bc-fde1de-fef0ef-ffffff
     NordicSnow, // Clean light cool-slate + blue
     LatteMint,  // Soft warm paper + emerald/teal
+    /// One of `PAIRED_THEMES` (by index), which come in a dark and a light version
+    Paired { index: usize, light: bool },
 }
+
+/// A theme with both versions. Only these colors are written by hand; `Seed::palette` derives the rest.
+struct PairedTheme {
+    name: &'static str,
+    dark_id: &'static str,
+    light_id: &'static str,
+    dark: Seed,
+    light: Seed,
+}
+
+/// Official colors: canvas, card, border, text, muted text, accent, on, warning, error
+struct Seed([u32; 9]);
+
+#[rustfmt::skip]
+const PAIRED_THEMES: &[PairedTheme] = &[
+    PairedTheme {
+        name: "Catppuccin", dark_id: "catppuccin-dark", light_id: "catppuccin-light",
+        dark: Seed([0x1E1E2E, 0x313244, 0x45475A, 0xCDD6F4, 0xA6ADC8, 0xCBA6F7, 0xA6E3A1, 0xF9E2AF, 0xF38BA8]),
+        light: Seed([0xEFF1F5, 0xE6E9EF, 0xCCD0DA, 0x4C4F69, 0x6C6F85, 0x8839EF, 0x40A02B, 0xDF8E1D, 0xD20F39]),
+    },
+    PairedTheme {
+        name: "Rosé Pine", dark_id: "rosepine-dark", light_id: "rosepine-light",
+        dark: Seed([0x191724, 0x1F1D2E, 0x403D52, 0xE0DEF4, 0x908CAA, 0xC4A7E7, 0x9CCFD8, 0xF6C177, 0xEB6F92]),
+        light: Seed([0xFAF4ED, 0xFFFAF3, 0xDFDAD9, 0x464261, 0x797593, 0x907AA9, 0x56949F, 0xEA9D34, 0xB4637A]),
+    },
+    PairedTheme {
+        name: "Tokyo Night", dark_id: "tokyonight-dark", light_id: "tokyonight-light",
+        dark: Seed([0x1A1B26, 0x24283B, 0x3B4261, 0xC0CAF5, 0xA9B1D6, 0x7AA2F7, 0x9ECE6A, 0xE0AF68, 0xF7768E]),
+        light: Seed([0xE1E2E7, 0xD0D5E3, 0xA8AECB, 0x3760BF, 0x6172B0, 0x2E7DE9, 0x587539, 0x8C6C3E, 0xF52A65]),
+    },
+    PairedTheme {
+        name: "Everforest", dark_id: "everforest-dark", light_id: "everforest-light",
+        dark: Seed([0x2D353B, 0x343F44, 0x475258, 0xD3C6AA, 0x9DA9A0, 0xA7C080, 0x83C092, 0xDBBC7F, 0xE67E80]),
+        light: Seed([0xFDF6E3, 0xF4F0D9, 0xE0DCC7, 0x5C6A72, 0x829181, 0x8DA101, 0x35A77C, 0xDFA000, 0xF85552]),
+    },
+    PairedTheme {
+        name: "Gruvbox", dark_id: "gruvbox-dark", light_id: "gruvbox-light",
+        dark: Seed([0x282828, 0x3C3836, 0x504945, 0xEBDBB2, 0xA89984, 0xFE8019, 0xB8BB26, 0xFABD2F, 0xFB4934]),
+        light: Seed([0xFBF1C7, 0xEBDBB2, 0xD5C4A1, 0x3C3836, 0x7C6F64, 0xAF3A03, 0x79740E, 0xB57614, 0x9D0006]),
+    },
+    PairedTheme {
+        name: "Kanagawa", dark_id: "kanagawa-dark", light_id: "kanagawa-light",
+        dark: Seed([0x1F1F28, 0x2A2A37, 0x54546D, 0xDCD7BA, 0xC8C093, 0x7E9CD8, 0x98BB6C, 0xE6C384, 0xE46876]),
+        light: Seed([0xF2ECBC, 0xE5DDB0, 0xD5CEA3, 0x545464, 0x716E61, 0x4D699B, 0x6F894E, 0xDE9800, 0xC84053]),
+    },
+    PairedTheme {
+        name: "Dracula", dark_id: "dracula-dark", light_id: "dracula-light",
+        dark: Seed([0x282A36, 0x343746, 0x44475A, 0xF8F8F2, 0x6272A4, 0xBD93F9, 0x50FA7B, 0xF1FA8C, 0xFF5555]),
+        light: Seed([0xFFFBEB, 0xEFEDDC, 0xCFCFDE, 0x1F1F1F, 0x6C664B, 0x644AC9, 0x14710A, 0x846E15, 0xCB3A2A]),
+    },
+    PairedTheme {
+        name: "Solarized", dark_id: "solarized-dark", light_id: "solarized-light",
+        dark: Seed([0x002B36, 0x073642, 0x586E75, 0x93A1A1, 0x839496, 0x268BD2, 0x859900, 0xB58900, 0xDC322F]),
+        light: Seed([0xFDF6E3, 0xEEE8D5, 0x93A1A1, 0x586E75, 0x657B83, 0x268BD2, 0x859900, 0xB58900, 0xDC322F]),
+    },
+    PairedTheme {
+        name: "Flexoki", dark_id: "flexoki-dark", light_id: "flexoki-light",
+        dark: Seed([0x100F0F, 0x1C1B1A, 0x343331, 0xCECDC3, 0x878580, 0x3AA99F, 0x879A39, 0xD0A215, 0xD14D41]),
+        light: Seed([0xFFFCF0, 0xF2F0E5, 0xDAD8CE, 0x100F0F, 0x6F6E69, 0x24837B, 0x66800B, 0xAD8301, 0xAF3029]),
+    },
+    PairedTheme {
+        name: "Nord", dark_id: "nord-dark", light_id: "nord-light",
+        dark: Seed([0x2E3440, 0x3B4252, 0x4C566A, 0xECEFF4, 0xD8DEE9, 0x88C0D0, 0xA3BE8C, 0xEBCB8B, 0xBF616A]),
+        light: Seed([0xECEFF4, 0xE5E9F0, 0xD8DEE9, 0x2E3440, 0x4C566A, 0x5E81AC, 0xA3BE8C, 0xEBCB8B, 0xBF616A]),
+    },
+];
 
 impl ThemeKind {
     pub const DARK_THEMES: &'static [ThemeKind] = &[
@@ -30,8 +98,40 @@ impl ThemeKind {
         ThemeKind::LatteMint,
     ];
 
+    /// Every theme available in one mode, in the order of the selector
+    pub fn list(light: bool) -> impl Iterator<Item = ThemeKind> {
+        let single = if light { Self::LIGHT_THEMES } else { Self::DARK_THEMES };
+        let paired = (0..PAIRED_THEMES.len()).map(move |index| Self::Paired { index, light });
+        single.iter().copied().chain(paired)
+    }
+
+    pub fn is_light(self) -> bool {
+        match self {
+            Self::Paired { light, .. } => light,
+            _ => Self::LIGHT_THEMES.contains(&self),
+        }
+    }
+
+    /// The same theme in the other mode, or that mode's first theme when this one has a single version
+    pub fn with_mode(self, light: bool) -> Self {
+        match self {
+            Self::Paired { index, .. } => Self::Paired { index, light },
+            _ if self.is_light() == light => self,
+            _ if light => Self::LIGHT_THEMES[0],
+            _ => Self::DARK_THEMES[0],
+        }
+    }
+
     pub fn from_id(id: &str) -> Self {
-        match id.trim().to_ascii_lowercase().as_str() {
+        let id = id.trim().to_ascii_lowercase();
+        if let Some(kind) = [false, true]
+            .into_iter()
+            .flat_map(Self::list)
+            .find(|k| k.id() == id)
+        {
+            return kind;
+        }
+        match id.as_str() {
             "midnight" => Self::Midnight,
             "darcula" => Self::Darcula,
             "onedark" | "onedarkpro" => Self::OneDarkPro,
@@ -53,6 +153,8 @@ impl ThemeKind {
             Self::RoseBlush => "rose",
             Self::NordicSnow => "nordic",
             Self::LatteMint => "mint",
+            Self::Paired { index, light: false } => PAIRED_THEMES[index].dark_id,
+            Self::Paired { index, light: true } => PAIRED_THEMES[index].light_id,
         }
     }
 
@@ -66,6 +168,7 @@ impl ThemeKind {
             Self::RoseBlush => "Rose Blush",
             Self::NordicSnow => "Nordic Snow",
             Self::LatteMint => "Latte Mint",
+            Self::Paired { index, .. } => PAIRED_THEMES[index].name,
         }
     }
 
@@ -119,11 +222,25 @@ impl ThemeKind {
                 Color32::from_rgb(0x0D, 0x94, 0x88),
                 Color32::from_rgb(0x18, 0x29, 0x20),
             ],
+            Self::Paired { .. } => {
+                let c = self.seed().colors();
+                [c[0], c[1], c[5], c[3]]
+            }
+        }
+    }
+
+    fn seed(self) -> &'static Seed {
+        match self {
+            Self::Paired { index, light: true } => &PAIRED_THEMES[index].light,
+            Self::Paired { index, light: false } => &PAIRED_THEMES[index].dark,
+            _ => unreachable!("only paired themes have a seed"),
         }
     }
 
     pub fn palette(self) -> ThemePalette {
         match self {
+            Self::Paired { light, .. } => self.seed().palette(light),
+
             // 1. Midnight Indigo (Coolors: 02010a-04052e-140152-22007c)
             Self::Midnight => ThemePalette {
                 is_light: false,
@@ -367,6 +484,97 @@ impl ThemeKind {
     }
 }
 
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let lum = |c: Color32| {
+        let c = egui::Rgba::from(c);
+        0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b() + 0.05
+    };
+    let (a, b) = (lum(a), lum(b));
+    a.max(b) / a.min(b)
+}
+
+/// Moves `color` toward `toward` only as far as needed to be readable against every one of `others`
+fn readable(color: Color32, toward: Color32, others: &[Color32]) -> Color32 {
+    (0..=20)
+        .map(|step| color.lerp_to_gamma(toward, step as f32 / 20.0))
+        .find(|c| others.iter().all(|o| contrast(*c, *o) >= 4.5))
+        .unwrap_or(toward)
+}
+
+impl Seed {
+    fn colors(&self) -> [Color32; 9] {
+        self.0.map(|c| Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8))
+    }
+
+    fn palette(&self, is_light: bool) -> ThemePalette {
+        let [canvas, card, border, text, muted, accent, on, warn, err] = self.colors();
+        let ink = if is_light { Color32::BLACK } else { Color32::WHITE };
+        let mix = |a: Color32, b: Color32, t: f32| a.lerp_to_gamma(b, t);
+
+        let bg_sidebar = if is_light { mix(canvas, text, 0.06) } else { mix(canvas, Color32::BLACK, 0.2) };
+        let bg_input = if is_light { canvas } else { mix(canvas, Color32::BLACK, 0.15) };
+        let bg_hover = mix(card, text, 0.10);
+        let bg_selected = mix(card, accent, 0.22);
+        let accent_soft = mix(card, accent, 0.28);
+        let key_bound_fill = mix(card, accent, 0.16);
+        let live_buff_bg = mix(canvas, on, 0.22);
+        let live_debuff_bg = mix(canvas, err, 0.25);
+        let warn_bg = mix(canvas, warn, 0.20);
+        let banner_err_bg = mix(canvas, err, 0.22);
+
+        let surfaces = [canvas, bg_sidebar, card, bg_input];
+        let text_primary = readable(
+            text,
+            ink,
+            &[
+                canvas, bg_sidebar, card, bg_input, bg_hover, bg_selected, accent_soft,
+                key_bound_fill, live_buff_bg, live_debuff_bg,
+            ],
+        );
+        // These two are filled behind white text
+        let accent_fill = readable(accent, Color32::BLACK, &[Color32::WHITE]);
+        let distance = |c: Color32| -> i32 {
+            (0..3).map(|i| (c[i] as i32 - accent_fill[i] as i32).pow(2)).sum()
+        };
+        // The "no click" key must not be mistaken for the accent one, so take the most different color
+        let (no_click_fill, no_click_border) = [on, warn]
+            .map(|c| (readable(c, Color32::BLACK, &[Color32::WHITE]), c))
+            .into_iter()
+            .max_by_key(|(fill, _)| distance(*fill))
+            .unwrap();
+        let def = if is_light { Color32::from_rgb(38, 104, 176) } else { Color32::from_rgb(120, 180, 250) };
+
+        ThemePalette {
+            is_light,
+            bg_canvas: canvas,
+            bg_sidebar,
+            bg_card: card,
+            bg_input,
+            bg_hover,
+            bg_selected,
+            border_subtle: border,
+            text_primary,
+            text_muted: readable(muted, ink, &surfaces),
+            selected_text: if is_light { text_primary } else { Color32::WHITE },
+            accent: accent_fill,
+            accent_soft,
+            accent_bright: accent,
+            accent_title: readable(accent, ink, &[canvas, bg_sidebar, card, bg_input, bg_selected]),
+            no_click_fill,
+            no_click_border,
+            key_bound_fill,
+            live_buff_bg,
+            live_debuff_bg,
+            warn_bg,
+            warn_fg: readable(warn, ink, &[canvas, card, warn_bg]),
+            banner_err_bg,
+            banner_err_fg: readable(err, ink, &[banner_err_bg]),
+            atk_label: readable(err, ink, &surfaces),
+            def_label: readable(def, ink, &surfaces),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ThemePalette {
     pub is_light: bool,
@@ -427,6 +635,10 @@ pub fn apply_theme(ctx: &egui::Context, kind: ThemeKind) -> ThemePalette {
     visuals.widgets.hovered.weak_bg_fill = p.bg_hover;
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.accent_bright);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
+    visuals.widgets.open.bg_fill = p.bg_hover;
+    visuals.widgets.open.weak_bg_fill = p.bg_hover;
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
+    visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     visuals.widgets.active.bg_fill = p.accent;
     visuals.widgets.active.weak_bg_fill = p.accent;
     // egui paints every `.strong()` text without an explicit color with `active.fg_stroke`,
@@ -434,7 +646,7 @@ pub fn apply_theme(ctx: &egui::Context, kind: ThemeKind) -> ThemePalette {
     if p.is_light {
         visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
         visuals.selection.bg_fill = p.bg_selected;
-        visuals.selection.stroke = Stroke::new(1.0_f32, p.accent);
+        visuals.selection.stroke = Stroke::new(1.0_f32, p.accent_title);
     } else {
         visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
         visuals.selection.bg_fill = p.accent;
@@ -498,15 +710,6 @@ pub fn apply_font(ctx: &egui::Context, use_system_font: bool) {
 mod tests {
     use super::*;
 
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        let lum = |c: Color32| {
-            let c = egui::Rgba::from(c);
-            0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b() + 0.05
-        };
-        let (a, b) = (lum(a), lum(b));
-        a.max(b) / a.min(b)
-    }
-
     #[test]
     fn light_themes_keep_text_readable() {
         for kind in [
@@ -522,6 +725,63 @@ mod tests {
             for bg in [p.bg_canvas, p.bg_card, p.bg_input, p.bg_selected, visuals.selection.bg_fill] {
                 assert!(contrast(visuals.strong_text_color(), bg) >= 4.5);
                 assert!(contrast(visuals.text_color(), bg) >= 4.5);
+            }
+        }
+    }
+
+    #[test]
+    fn paired_themes_keep_every_text_readable() {
+        for kind in [false, true].into_iter().flat_map(ThemeKind::list) {
+            if !matches!(kind, ThemeKind::Paired { .. }) {
+                continue;
+            }
+            let ctx = egui::Context::default();
+            let p = apply_theme(&ctx, kind);
+            let strong = ctx.style().visuals.strong_text_color();
+            let selection = ctx.style().visuals.selection.bg_fill;
+            let surfaces = [p.bg_canvas, p.bg_sidebar, p.bg_card, p.bg_input];
+            let mut pairs = vec![
+                (p.text_primary, p.bg_hover),
+                (p.text_primary, p.bg_selected),
+                (p.text_primary, p.accent_soft),
+                (p.text_primary, p.key_bound_fill),
+                (p.text_primary, p.live_buff_bg),
+                (p.text_primary, p.live_debuff_bg),
+                (p.selected_text, p.bg_selected),
+                (p.accent_title, p.bg_selected),
+                (p.warn_fg, p.warn_bg),
+                (p.banner_err_fg, p.banner_err_bg),
+                (Color32::WHITE, p.accent),
+                (Color32::WHITE, p.no_click_fill),
+                (strong, selection),
+                (ctx.style().visuals.selection.stroke.color, selection),
+            ];
+            for bg in surfaces {
+                for fg in [p.text_primary, p.text_muted, p.accent_title, p.atk_label, p.def_label, strong] {
+                    pairs.push((fg, bg));
+                }
+            }
+            for (fg, bg) in pairs {
+                let c = contrast(fg, bg);
+                assert!(c >= 4.5, "{}: {fg:?} em {bg:?} = {c:.2}", kind.id());
+            }
+        }
+    }
+
+    #[test]
+    fn mode_switch_keeps_the_theme_and_ids_are_unique() {
+        let all: Vec<_> = [false, true].into_iter().flat_map(ThemeKind::list).collect();
+        let ids: std::collections::HashSet<_> = all.iter().map(|k| k.id()).collect();
+        assert_eq!((all.len(), ids.len()), (28, 28));
+        for kind in all {
+            assert_eq!(ThemeKind::from_id(kind.id()), kind);
+            assert_eq!(kind.palette().is_light, kind.is_light());
+            assert_eq!(kind.with_mode(kind.is_light()), kind);
+            let other = kind.with_mode(!kind.is_light());
+            assert_ne!(other.is_light(), kind.is_light());
+            if matches!(kind, ThemeKind::Paired { .. }) {
+                assert_eq!(other.with_mode(kind.is_light()), kind);
+                assert_eq!(other.display_name(), kind.display_name());
             }
         }
     }
