@@ -5,6 +5,7 @@ mod buffs;
 mod config;
 mod engine;
 mod keymacro;
+mod monitor;
 mod keys;
 mod profile;
 mod ui;

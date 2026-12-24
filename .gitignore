@@ -6,6 +6,7 @@ release/
 Profile/
 app_state.json
 city_name.json
+price_monitor*
 
 # Editor / OS files
 .vscode/*

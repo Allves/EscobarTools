@@ -388,8 +388,10 @@ fn to_wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(Some(0)).collect()
 }
 
+pub const HTTP_TIMEOUT: &str = "O servidor demorou demais para responder.";
+
 /// Pure Win32 WinHTTP HTTPS GET (uses Windows native TLS 1.2/1.3 & system proxy — zero OpenSSL/ring!).
-fn winhttp_get_bytes(
+pub fn winhttp_get_bytes(
     url: &str,
     timeout_ms: i32,
     cancel: Option<&AtomicBool>,
@@ -451,7 +453,11 @@ fn winhttp_get_bytes(
             return Err("Falha ao abrir requisição HTTP.".to_string());
         }
 
-        let headers = to_wide("Accept: application/vnd.github+json\r\n");
+        let headers = to_wide(if url.starts_with("https://api.github.com/") {
+            "Accept: application/vnd.github+json\r\n"
+        } else {
+            "Accept: */*\r\n"
+        });
         let sent = WinHttpSendRequest(
             request,
             headers.as_ptr(),
@@ -520,7 +526,12 @@ fn winhttp_get_bytes(
                 Ok(out)
             }
         } else {
-            Err("Falha ao receber resposta do servidor.".to_string())
+            const ERROR_WINHTTP_TIMEOUT: u32 = 12002;
+            Err(if windows_sys::Win32::Foundation::GetLastError() == ERROR_WINHTTP_TIMEOUT {
+                HTTP_TIMEOUT.to_string()
+            } else {
+                "Falha ao receber resposta do servidor.".to_string()
+            })
         };
 
         WinHttpCloseHandle(request);

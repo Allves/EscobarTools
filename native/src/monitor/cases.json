@@ -1,0 +1,57 @@
+{
+  "match": [
+    { "name": "teto 500k aceita 450k", "alert": { "maxPrice": 500000 }, "offer": { "p": 450000 }, "accepts": true },
+    { "name": "teto 500k aceita 500k", "alert": { "maxPrice": 500000 }, "offer": { "p": 500000 }, "accepts": true },
+    { "name": "teto 500k recusa 500.001", "alert": { "maxPrice": 500000 }, "offer": { "p": 500001 }, "accepts": false },
+    { "name": "teto 500k recusa 501k", "alert": { "maxPrice": 500000 }, "offer": { "p": 501000 }, "accepts": false },
+    { "name": "sem teto aceita qualquer preço", "alert": {}, "offer": { "p": 9000000000 }, "accepts": true },
+    { "name": "outro item", "alert": {}, "offer": { "id": 11 }, "accepts": false },
+    { "name": "refino abaixo", "alert": { "minRefine": 7 }, "offer": { "r": 6 }, "accepts": false },
+    { "name": "refino igual", "alert": { "minRefine": 7 }, "offer": { "r": 7 }, "accepts": true },
+    { "name": "quantidade abaixo", "alert": { "minQty": 5 }, "offer": { "q": 4 }, "accepts": false },
+    { "name": "alerta pausado", "alert": { "active": false }, "offer": {}, "accepts": false },
+    { "name": "com carta aceita", "alert": { "cards": "withCard" }, "offer": { "c": [4001, 0, 0, 0] }, "accepts": true },
+    { "name": "com carta recusa sem carta", "alert": { "cards": "withCard" }, "offer": { "c": [0, 0, 0, 0] }, "accepts": false },
+    { "name": "com carta recusa campo ausente", "alert": { "cards": "withCard" }, "offer": {}, "accepts": false },
+    { "name": "slot livre aceita", "alert": { "cards": "freeSlot" }, "offer": { "c": [4001, 0, 0, 0] }, "slots": 2, "accepts": true },
+    { "name": "slot livre recusa cheio", "alert": { "cards": "freeSlot" }, "offer": { "c": [4001, 4002, 0, 0] }, "slots": 2, "accepts": false },
+    { "name": "slot livre recusa item sem slot", "alert": { "cards": "freeSlot" }, "offer": {}, "slots": 0, "accepts": false },
+    { "name": "20% abaixo de 500k aceita 400k", "alert": { "discount": 20 }, "offer": { "p": 400000 }, "price": { "m30": 500000, "n30": 5 }, "accepts": true },
+    { "name": "20% abaixo de 500k recusa 400.001", "alert": { "discount": 20 }, "offer": { "p": 400001 }, "price": { "m30": 500000, "n30": 5 }, "accepts": false },
+    { "name": "desconto exige duas vendas no mês", "alert": { "discount": 20 }, "offer": { "p": 1 }, "price": { "m30": 500000, "n30": 1 }, "accepts": false },
+    { "name": "desconto sem preço de mercado", "alert": { "discount": 20 }, "offer": { "p": 1 }, "accepts": false },
+    { "name": "desconto não compara refinado", "alert": { "discount": 20 }, "offer": { "p": 1, "r": 4 }, "price": { "m30": 500000, "n30": 5 }, "accepts": false },
+    { "name": "desconto não compara item com carta", "alert": { "discount": 20 }, "offer": { "p": 1, "c": [4001, 0, 0, 0] }, "price": { "m30": 500000, "n30": 5 }, "accepts": false },
+    { "name": "carta equipada só com a opção ligada", "alert": {}, "offer": { "id": 77, "c": [0, 10, 0, 0] }, "accepts": false },
+    { "name": "carta equipada em qualquer espaço", "alert": { "equipped": true }, "offer": { "id": 77, "c": [0, 10, 0, 0] }, "accepts": true },
+    { "name": "carta solta continua valendo", "alert": { "equipped": true }, "offer": {}, "accepts": true },
+    { "name": "equipamento com outra carta", "alert": { "equipped": true }, "offer": { "id": 77, "c": [11, 0, 0, 0] }, "accepts": false },
+    { "name": "equipamento com a carta acima do teto", "alert": { "equipped": true, "maxPrice": 500000 }, "offer": { "id": 77, "p": 500001, "c": [10] }, "accepts": false }
+  ],
+  "sequence": {
+    "alert": { "maxPrice": 500000 },
+    "steps": [
+      { "name": "primeira vez avisa", "hour": 0, "offers": [{ "p": 500000 }], "fresh": 1 },
+      { "name": "mesma oferta não repete", "hour": 1, "offers": [{ "p": 500000 }], "fresh": 0 },
+      { "name": "quantidade menor não repete", "hour": 1, "offers": [{ "p": 500000, "q": 1 }], "fresh": 0 },
+      { "name": "preço mudou, avisa", "hour": 2, "offers": [{ "p": 450000 }], "fresh": 1 },
+      { "name": "subiu além do teto", "hour": 3, "offers": [{ "p": 501000 }], "fresh": 0 },
+      { "name": "loja reaberta com outro número não repete", "hour": 4, "offers": [{ "p": 450000, "v": 99 }], "fresh": 0 },
+      { "name": "lista vazia não apaga a memória", "hour": 5, "offers": [], "fresh": 0 },
+      { "name": "mesma oferta após lista vazia", "hour": 6, "offers": [{ "p": 450000 }], "fresh": 0 },
+      { "name": "outro vendedor avisa", "hour": 7, "offers": [{ "p": 450000 }, { "p": 450000, "v": 2 }], "fresh": 1 },
+      { "name": "anúncio repetido do mesmo vendedor conta uma vez", "hour": 8, "offers": [{ "p": 400000 }, { "p": 400000 }], "fresh": 1 },
+      { "name": "voltou 23 h depois, não repete", "hour": 31, "offers": [{ "p": 400000 }], "fresh": 0 },
+      { "name": "voltou 24 h depois, avisa", "hour": 55, "offers": [{ "p": 400000 }], "fresh": 1 }
+    ],
+    "shops": [{ "id": 1, "s": "Ana" }, { "id": 99, "s": "Ana" }, { "id": 2, "s": "Bia" }]
+  },
+  "quiet": [
+    { "from": 1380, "to": 420, "now": 1379, "until": null },
+    { "from": 1380, "to": 420, "now": 1380, "until": 480 },
+    { "from": 1380, "to": 420, "now": 0, "until": 420 },
+    { "from": 1380, "to": 420, "now": 420, "until": null },
+    { "from": 720, "to": 780, "now": 750, "until": 30 },
+    { "from": 720, "to": 780, "now": 800, "until": null }
+  ]
+}

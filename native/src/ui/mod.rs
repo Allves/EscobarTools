@@ -2,6 +2,7 @@ pub mod tabs_buffs;
 pub mod tabs_combat;
 pub mod tabs_keymacro;
 pub mod tabs_macros;
+pub mod tabs_monitor;
 pub mod tabs_rein;
 pub mod tabs_system;
 pub mod theme;
@@ -14,6 +15,7 @@ use crate::config::{
 };
 use crate::engine::{EngineController, SharedState};
 use crate::keymacro::{self, KeyMacroHook};
+use crate::monitor::Monitor;
 use crate::keys::WpfKey;
 use crate::profile::Profile;
 use crate::updater::{self, UpdateInfo, UpdateProgress};
@@ -42,6 +44,7 @@ pub enum ActiveTab {
     Debuffs,  // Status Recovery + Debuffs
     Macros,   // ATK x DEF, Macro Songs, Macro Switch
     Rein,     // Rédea: montar, desmontar, asa
+    Monitor,  // Monitor de Preços: alertas do mercado
     Settings, // Configurações, Perfis, Servidores
 }
 
@@ -481,6 +484,13 @@ fn paint_sidebar_icon(painter: &egui::Painter, c: egui::Pos2, tab: ActiveTab, co
             painter.line_segment([pts[12], egui::pos2(c.x + 3.2, c.y + 5.5)], s);
             painter.add(egui::Shape::line(pts, s));
         }
+        ActiveTab::Monitor => {
+            // Price tag
+            let pts = [(-5.0, 0.0), (0.0, -5.0), (5.5, -5.0), (5.5, 0.5), (0.5, 5.5)]
+                .map(|(x, y)| egui::pos2(c.x + x, c.y + y));
+            painter.add(egui::Shape::closed_line(pts.to_vec(), s));
+            painter.circle_filled(egui::pos2(c.x + 2.8, c.y - 2.3), 1.2, col);
+        }
         ActiveTab::Settings => {
             // Three clean horizontal sliders with knobs
             for &(dy, kx) in &[(-4.0_f32, -2.0_f32), (0.0, 2.5), (4.0, -1.0)] {
@@ -625,6 +635,8 @@ pub struct EscobarApp {
     /// Index of the macro being recorded, if any.
     pub recording_macro: Option<usize>,
     pub tray: SystemTray,
+    pub monitor: Arc<Monitor>,
+    pub monitor_ui: tabs_monitor::MonitorUi,
     pub active_tab: ActiveTab,
     pub icons: IconCache,
     pub capture: KeyCaptureState,
@@ -706,6 +718,7 @@ impl EscobarApp {
         let keymacro_hook = KeyMacroHook::start();
         keymacro::set_targets(&servers);
         let tray = SystemTray::start(shared.clone(), cc.egui_ctx.clone());
+        let monitor = Monitor::start(&base_dir);
         let mut engine = EngineController::new(shared);
         engine.sync_profile(&profile);
 
@@ -730,6 +743,8 @@ impl EscobarApp {
             _keymacro_hook: keymacro_hook,
             recording_macro: None,
             tray,
+            monitor,
+            monitor_ui: Default::default(),
             active_tab: ActiveTab::Home,
             icons: IconCache::default(),
             capture: KeyCaptureState::default(),
@@ -1364,7 +1379,7 @@ impl EscobarApp {
                 egui::Frame::new()
                     .fill(p.bg_sidebar)
                     .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                    .inner_margin(egui::Margin::symmetric(10, 12)),
+                    .inner_margin(egui::Margin::symmetric(6, 12)),
             )
             .show(ctx, |ui| {
                 let items = [
@@ -1373,13 +1388,14 @@ impl EscobarApp {
                     (ActiveTab::Debuffs, "Debuffs", debuff_count),
                     (ActiveTab::Macros, "Macros", macros_count),
                     (ActiveTab::Rein, "Rédea", rein_count),
+                    (ActiveTab::Monitor, "Monitor de Preços", 0),
                     (ActiveTab::Settings, "Ajustes", 0),
                 ];
 
                 for (tab, label, badge_count) in items {
                     let selected = self.active_tab == tab;
                     let (rect, resp) =
-                        ui.allocate_exact_size(Vec2::new(138.0, 34.0), egui::Sense::click());
+                        ui.allocate_exact_size(Vec2::new(146.0, 34.0), egui::Sense::click());
                     let hovered = resp.hovered();
 
                     if ui.is_rect_visible(rect) {
@@ -1418,12 +1434,12 @@ impl EscobarApp {
 
                         paint_sidebar_icon(
                             ui.painter(),
-                            egui::pos2(rect.left() + 19.0, rect.center().y),
+                            egui::pos2(rect.left() + 17.0, rect.center().y),
                             tab,
                             if selected { p.accent_title } else { text_col },
                         );
                         ui.painter().text(
-                            egui::pos2(rect.left() + 34.0, rect.center().y),
+                            egui::pos2(rect.left() + 30.0, rect.center().y),
                             egui::Align2::LEFT_CENTER,
                             label,
                             egui::FontId::proportional(13.0),
@@ -1729,6 +1745,9 @@ impl eframe::App for EscobarApp {
                         }
                     }
                     ActiveTab::Rein => tabs_rein::render(self, ui),
+                    ActiveTab::Monitor => {
+                        tabs_monitor::render(ui, &p, &self.monitor, &mut self.monitor_ui)
+                    }
                     ActiveTab::Settings => {
                         subtab_bar(
                             ui,
@@ -1751,5 +1770,6 @@ impl eframe::App for EscobarApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.turn_off_all(false);
+        self.monitor.stop();
     }
 }

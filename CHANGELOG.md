@@ -2,6 +2,9 @@
 
 ## [Não lançado]
 
+- **Monitor de Preços** (aba nova): avisa quando um item aparece no mercado do Edda World por um preço máximo, abaixo do preço de mercado ou sempre que estiver à venda, com filtros de refino, cartas e quantidade. Inclui busca no mercado, histórico, pausa, horário de silêncio, importar e exportar. Clicar no aviso do Windows copia o `@abrirloja`.
+  - Só consulta o site com algum alerta ativo ou ao abrir a busca, e no máximo a cada 15 minutos nas consultas automáticas. Funciona com o BOT desligado, enquanto o EscobarTools estiver aberto.
+  - Alertas do antigo Monitor Edda são trazidos na primeira abertura.
 - **Macro Livre** (aba *Macros*): editor tecla → delay → tecla com `Click`, gravação com tempos reais, modos *uma vez*, *N vezes* (até 50) e *enquanto segurar*, tempo *Exato* ou *AHK (Sleep)* e tecla própria de ON/OFF.
 - **Rédea** (aba própria): Asa de Mosca e Asa Ilimitada montado (desmonta, espera e usa a asa), desmontar por até 3 teclas de skill e montar sozinho após X segundos sem apertar nada (desligado por padrão).
 - **Desmontar ao atacar:** a tecla da Rédea agora é apertada uma vez, com uma única nova tentativa após 600 ms, para não remontar durante o spam.
