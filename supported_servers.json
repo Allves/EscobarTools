@@ -5,6 +5,8 @@
     "hpAddress": "015D8668",
     "nameAddress": "015DB2B8",
     "mapAddress": "011EDEE8",
+    "chatAddress": "012A714C",
+    "statusOffset": "474",
     "hpAddressPointer": 22906472,
     "nameAddressPointer": 22917816,
     "mapAddressPointer": 18800360

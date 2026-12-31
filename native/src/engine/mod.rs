@@ -3,7 +3,7 @@ pub mod rein;
 use crate::buffs::status_id as sid;
 use crate::config::{ClientDto, MINIMUM_HP_TO_RECOVER};
 use crate::keys::WpfKey;
-use crate::profile::{AutopotConfig, Profile};
+use crate::profile::{AutopotConfig, Profile, UserPreferences};
 use crate::win32::hook::GlobalKeyboardHook;
 use crate::win32::input::{
     cursor_flick_click, is_alt_down, is_vk_down, mouse_event_left_click, post_key_down,
@@ -11,6 +11,7 @@ use crate::win32::input::{
     send_left_click, set_left_alt_key, set_shift_key,
 };
 use crate::win32::memory::{GameClient, GameSnapshot, RunningProcess};
+use crate::win32::tray::SystemTray;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
@@ -21,6 +22,56 @@ const HOT_FLAG_CONNECTED: u32 = 1 << 0;
 const HOT_FLAG_VERIFICATION: u32 = 1 << 1;
 const HOT_FLAG_OPEN_CHAT: u32 = 1 << 2;
 const HOT_FLAG_RIDING: u32 = 1 << 3;
+
+/// How long the addresses must stay wrong before the player is warned.
+const BAD_ADDRESSES_GRACE: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Potion {
+    Hp,
+    Sp,
+    Ygg,
+}
+
+impl Potion {
+    pub fn label(self) -> &'static str {
+        match self {
+            Potion::Hp => "Poção de HP",
+            Potion::Sp => "Poção de SP",
+            Potion::Ygg => "Yggdrasil",
+        }
+    }
+}
+
+/// Estimated potion uses since the app opened or the last reset. The inventory is not read.
+#[derive(Default)]
+pub struct PotionUse {
+    counts: [AtomicU32; 3],
+    warned: [AtomicBool; 3],
+}
+
+impl PotionUse {
+    pub fn get(&self, kind: Potion) -> u32 {
+        self.counts[kind as usize].load(Ordering::Relaxed)
+    }
+
+    pub fn reset(&self, kind: Potion) {
+        self.counts[kind as usize].store(0, Ordering::Relaxed);
+        self.rearm(kind);
+    }
+
+    /// The limit changed: it may warn again.
+    pub fn rearm(&self, kind: Potion) {
+        self.warned[kind as usize].store(false, Ordering::Relaxed);
+    }
+
+    /// Adds one use. Returns the count when it is time to warn, once per limit.
+    fn add(&self, kind: Potion, limit: u32) -> Option<u32> {
+        let i = kind as usize;
+        let n = self.counts[i].fetch_add(1, Ordering::Relaxed) + 1;
+        (limit > 0 && n >= limit && !self.warned[i].swap(true, Ordering::Relaxed)).then_some(n)
+    }
+}
 
 /// Shared runtime state read by all worker threads and the UI without contention.
 pub struct SharedState {
@@ -37,6 +88,9 @@ pub struct SharedState {
     pub dismount: Mutex<rein::DismountCtl>,
     /// When Yggdrasil started being needed (see `ygg_goes_first`).
     ygg_since: Mutex<Option<Instant>>,
+    pub potions: PotionUse,
+    /// The game is open but its addresses no longer hold HP/SP; everything is paused.
+    pub bad_addresses: AtomicBool,
 }
 
 impl SharedState {
@@ -53,6 +107,8 @@ impl SharedState {
             hot_flags: AtomicU32::new(0),
             dismount: Mutex::default(),
             ygg_since: Mutex::new(None),
+            potions: PotionUse::default(),
+            bad_addresses: AtomicBool::new(false),
         })
     }
 
@@ -132,7 +188,8 @@ impl EngineController {
     pub fn attach_process(&mut self, proc_info: &RunningProcess, servers: &[ClientDto]) -> Result<(), String> {
         self.detach_process();
 
-        let mut client = GameClient::attach(proc_info, servers)?;
+        let mut client = GameClient::attach(proc_info, servers).inspect_err(|e| crate::logfile::write(e))?;
+        crate::logfile::write(&format!("Conectado a {}", proc_info.display_label()));
         // Immediate initial read so Character Name & HP/SP populate right away
         let initial = client.read_snapshot();
         GlobalKeyboardHook::set_game_hwnd(initial.hwnd);
@@ -149,9 +206,11 @@ impl EngineController {
             thread::Builder::new()
                 .name("escobar-mem-reader".to_string())
                 .spawn(move || {
+                    let mut bad_since: Option<Instant> = None;
                     while !stop.load(Ordering::Relaxed) && !shared.shutdown.load(Ordering::Relaxed) {
                         let snap = client.read_snapshot();
                         shared.update_hot_cache(&snap);
+                        watch_addresses(&shared, snap.bad_addresses, &mut bad_since, Instant::now());
                         if let Ok(mut guard) = shared.snapshot.write() {
                             *guard = snap;
                         }
@@ -174,6 +233,7 @@ impl EngineController {
         }
         GlobalKeyboardHook::set_game_hwnd(0);
         self.shared.clear_hot_cache();
+        self.shared.bad_addresses.store(false, Ordering::Relaxed);
         if let Ok(mut snap) = self.shared.snapshot.write() {
             *snap = GameSnapshot::default();
         }
@@ -272,6 +332,59 @@ fn hot_spam_state(shared: &SharedState, stop_with_chat: bool) -> Option<(isize, 
     Some((hwnd, (flags & HOT_FLAG_RIDING) != 0))
 }
 
+/// Warns once when the addresses stay wrong, which is what a client update looks like.
+fn watch_addresses(shared: &SharedState, bad: bool, since: &mut Option<Instant>, now: Instant) {
+    if !bad {
+        *since = None;
+        if shared.bad_addresses.swap(false, Ordering::Relaxed) {
+            crate::logfile::write("Endereços do jogo voltaram a responder");
+        }
+        return;
+    }
+    if now.duration_since(*since.get_or_insert(now)) >= BAD_ADDRESSES_GRACE
+        && !shared.bad_addresses.swap(true, Ordering::Relaxed)
+    {
+        crate::logfile::write("Endereços do jogo inválidos: funções pausadas");
+        SystemTray::show_notice(
+            "EscobarTools pausado",
+            "Os endereços do jogo não são mais válidos. O cliente pode ter sido atualizado.",
+            None,
+        );
+    }
+}
+
+/// Counts one potion and warns when the player's limit is reached.
+fn count_potion(shared: &SharedState, kind: Potion) {
+    let limit = shared
+        .profile
+        .read()
+        .map(|p| p.user_preferences.potion_limits[kind as usize])
+        .unwrap_or(0);
+    if let Some(n) = shared.potions.add(kind, limit) {
+        SystemTray::show_notice(
+            &format!("{}: cerca de {n} usos", kind.label()),
+            "Confira o estoque. A contagem é uma estimativa.",
+            None,
+        );
+    }
+}
+
+/// Potions and equipment swaps by HP/SP: never dead, in verification, competitive or paused.
+fn heal_allowed(s: &GameSnapshot, up: &UserPreferences, in_city: bool) -> bool {
+    s.current_hp > 0
+        && !s.has_status(sid::VERIFICATION)
+        && !s.has_status(sid::COMPETITIVA)
+        && !(s.open_chat && up.stop_with_chat)
+        && !(up.stop_heal_city && in_city)
+}
+
+/// Autobuff, Auto Switch and Skill Timer.
+fn buffs_allowed(s: &GameSnapshot, up: &UserPreferences, in_city: bool) -> bool {
+    !s.has_status(sid::VERIFICATION)
+        && !(s.open_chat && up.stop_with_chat)
+        && !(up.stop_buffs_city && in_city)
+}
+
 fn read_snap(shared: &SharedState) -> GameSnapshot {
     shared
         .snapshot
@@ -332,11 +445,7 @@ fn run_autopot_loop(shared: Arc<SharedState>) {
         // Keeps the Yggdrasil window up to date even when no normal potion is due.
         ygg_goes_first(&shared, &snap);
 
-        let can_heal = snap.current_hp > 0
-            && !snap.has_status(sid::VERIFICATION)
-            && !snap.has_status(sid::COMPETITIVA)
-            && !(snap.open_chat && prof.user_preferences.stop_with_chat)
-            && !(prof.user_preferences.stop_heal_city && in_city);
+        let can_heal = heal_allowed(&snap, &prof.user_preferences, in_city);
 
         if can_heal {
             let has_fc = snap.has_status(sid::CRITICALWOUND);
@@ -441,15 +550,7 @@ fn can_continue_heal(shared: &SharedState) -> Option<GameSnapshot> {
     }
     let p = read_prof(shared);
     let in_city = shared.is_city(&s.current_map);
-    if s.current_hp == 0
-        || s.has_status(sid::VERIFICATION)
-        || s.has_status(sid::COMPETITIVA)
-        || (s.open_chat && p.user_preferences.stop_with_chat)
-        || (p.user_preferences.stop_heal_city && in_city)
-    {
-        return None;
-    }
-    Some(s)
+    heal_allowed(&s, &p.user_preferences, in_city).then_some(s)
 }
 
 fn heal_hp(shared: &SharedState, cfg: &AutopotConfig, is_ygg: bool, has_fc: bool, chain_sp: bool) {
@@ -475,8 +576,13 @@ fn heal_hp(shared: &SharedState, cfg: &AutopotConfig, is_ygg: bool, has_fc: bool
     }
 
     let mut pot_count = 0u32;
+    // HP right after the last press; a rise from it means the potion was used.
+    let mut pressed_at: Option<u32> = None;
     let delay = cfg.delay.max(1) as u64;
     while let Some(s) = can_continue_heal(shared) {
+        if pressed_at.take().is_some_and(|before| s.current_hp > before) {
+            count_potion(shared, if is_ygg { Potion::Ygg } else { Potion::Hp });
+        }
         if !s.is_hp_below(cfg.hp_percent) {
             break;
         }
@@ -485,6 +591,7 @@ fn heal_hp(shared: &SharedState, cfg: &AutopotConfig, is_ygg: bool, has_fc: bool
             continue;
         }
         press_pot_key(s.hwnd, cfg.hp_key);
+        pressed_at = Some(s.current_hp);
         pot_count += 1;
         if pot_count > 3 && cfg.sp_key.is_valid() && s.is_sp_below(cfg.sp_percent) {
             press_pot_key(s.hwnd, cfg.sp_key);
@@ -520,8 +627,13 @@ fn heal_sp(shared: &SharedState, cfg: &AutopotConfig, is_ygg: bool, has_fc: bool
     }
 
     let mut pot_count = 0u32;
+    // SP right after the last press; a rise from it means the potion was used.
+    let mut pressed_at: Option<u32> = None;
     let delay = cfg.delay.max(1) as u64;
     while let Some(s) = can_continue_heal(shared) {
+        if pressed_at.take().is_some_and(|before| s.current_sp > before) {
+            count_potion(shared, if is_ygg { Potion::Ygg } else { Potion::Sp });
+        }
         if !s.is_sp_below(cfg.sp_percent) {
             break;
         }
@@ -530,6 +642,7 @@ fn heal_sp(shared: &SharedState, cfg: &AutopotConfig, is_ygg: bool, has_fc: bool
             continue;
         }
         press_pot_key(s.hwnd, cfg.sp_key);
+        pressed_at = Some(s.current_sp);
         pot_count += 1;
         if pot_count > 3 && cfg.hp_key.is_valid() && s.is_hp_below(cfg.hp_percent) {
             if is_ygg || !(cfg.stop_witch_fc && has_fc) {
@@ -787,9 +900,7 @@ fn run_autobuff_loop(shared: Arc<SharedState>) {
         }
 
         let in_city = shared.is_city(&snap.current_map);
-        let can_buff = !snap.has_status(sid::VERIFICATION)
-            && !(snap.open_chat && prof.user_preferences.stop_with_chat)
-            && !(prof.user_preferences.stop_buffs_city && in_city);
+        let can_buff = buffs_allowed(&snap, &prof.user_preferences, in_city);
 
         if can_buff {
             // --- Skills ---
@@ -881,9 +992,7 @@ fn run_autoswitch_loop(shared: Arc<SharedState>) {
         }
 
         let in_city = shared.is_city(&snap.current_map);
-        let can_switch = !snap.has_status(sid::VERIFICATION)
-            && !(snap.open_chat && prof.user_preferences.stop_with_chat)
-            && !(prof.user_preferences.stop_buffs_city && in_city);
+        let can_switch = buffs_allowed(&snap, &prof.user_preferences, in_city);
 
         if can_switch {
             let has_any_warm = snap.active_statuses().any(sid::is_warm_variant);
@@ -1138,9 +1247,7 @@ fn run_skill_timer_loop(shared: Arc<SharedState>) {
         let in_city = shared.is_city(&snap.current_map);
         let allowed = snap.connected
             && snap.hwnd != 0
-            && !snap.has_status(sid::VERIFICATION)
-            && !(snap.open_chat && prof.user_preferences.stop_with_chat)
-            && !(prof.user_preferences.stop_buffs_city && in_city);
+            && buffs_allowed(&snap, &prof.user_preferences, in_city);
 
         for slot in 0..4usize {
             let key_str = (slot + 1).to_string();
@@ -1215,6 +1322,203 @@ mod tests {
         assert!(can_continue_heal(&shared).is_none());
         set_hp(1);
         assert!(can_continue_heal(&shared).is_some());
+    }
+
+    /// Hidden window standing in for the game; collects the keys posted to it.
+    struct FakeGame(windows_sys::Win32::Foundation::HWND);
+
+    impl FakeGame {
+        fn new() -> Self {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExA, HWND_MESSAGE};
+            let null = std::ptr::null_mut();
+            let hwnd = unsafe {
+                CreateWindowExA(
+                    0, c"STATIC".as_ptr().cast(), std::ptr::null(), 0, 0, 0, 0, 0,
+                    HWND_MESSAGE, null, null, std::ptr::null(),
+                )
+            };
+            assert!(!hwnd.is_null());
+            Self(hwnd)
+        }
+
+        fn keys(&self) -> Vec<u16> {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{PeekMessageA, MSG, PM_REMOVE, WM_KEYDOWN};
+            let mut keys = Vec::new();
+            unsafe {
+                let mut msg: MSG = std::mem::zeroed();
+                while PeekMessageA(&mut msg, self.0, WM_KEYDOWN, WM_KEYDOWN, PM_REMOVE) != 0 {
+                    keys.push(msg.wParam as u16);
+                }
+            }
+            keys
+        }
+
+        /// Healthy character (50% HP and SP), HEAL on.
+        fn shared(&self, profile: Profile) -> Arc<SharedState> {
+            let shared = SharedState::new(profile, vec!["prontera".to_string()]);
+            shared.heal_active.store(true, Ordering::SeqCst);
+            *shared.snapshot.write().unwrap() = healthy(self.0 as isize);
+            shared
+        }
+    }
+
+    impl Drop for FakeGame {
+        fn drop(&mut self) {
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(self.0) };
+        }
+    }
+
+    fn healthy(hwnd: isize) -> GameSnapshot {
+        GameSnapshot {
+            connected: true,
+            hwnd,
+            current_hp: 500,
+            max_hp: 1000,
+            current_sp: 50,
+            max_sp: 100,
+            ..Default::default()
+        }
+    }
+
+    fn pots(hp_percent: u32, sp_percent: u32) -> AutopotConfig {
+        let mut cfg = AutopotConfig::default_with_name("Autopot");
+        cfg.hp_key = WpfKey::from_name("F1");
+        cfg.sp_key = WpfKey::from_name("F2");
+        cfg.hp_percent = hp_percent;
+        cfg.sp_percent = sp_percent;
+        cfg.delay = 1;
+        cfg
+    }
+
+    const F1: u16 = 0x70;
+    const F2: u16 = 0x71;
+
+    #[test]
+    fn potions_are_pressed_only_below_the_limit() {
+        let game = FakeGame::new();
+        let shared = game.shared(Profile::new("T"));
+        run_single_autopot(&shared, &pots(50, 50), false, false);
+        assert!(game.keys().is_empty());
+        shared.heal_active.store(false, Ordering::SeqCst);
+        run_single_autopot(&shared, &pots(80, 80), false, false);
+        assert!(game.keys().is_empty());
+    }
+
+    #[test]
+    fn low_hp_does_not_starve_sp() {
+        let game = FakeGame::new();
+        let shared = game.shared(Profile::new("T"));
+        let mut cfg = pots(80, 80);
+        cfg.hp_equip_before = WpfKey::from_name("F3");
+        // nothing recovers here, so the loops only end when HEAL is turned off
+        let stop = shared.clone();
+        let h = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(400));
+            stop.heal_active.store(false, Ordering::SeqCst);
+        });
+        run_single_autopot(&shared, &cfg, false, false);
+        h.join().unwrap();
+        let keys = game.keys();
+        assert_eq!(keys[..7], [0x72, 0x72, F1, F1, F1, F1, F2]);
+    }
+
+    #[test]
+    fn critical_wound_blocks_only_the_normal_hp_potion() {
+        let game = FakeGame::new();
+        let shared = game.shared(Profile::new("T"));
+        let mut cfg = pots(80, 0);
+        cfg.stop_witch_fc = true;
+        run_single_autopot(&shared, &cfg, false, true);
+        assert!(game.keys().is_empty());
+    }
+
+    #[test]
+    fn pauses_stop_heal_and_buffs() {
+        let mut up = UserPreferences::default();
+        let s = healthy(1);
+        assert!(heal_allowed(&s, &up, true) && buffs_allowed(&s, &up, true));
+
+        up.stop_heal_city = true;
+        assert!(!heal_allowed(&s, &up, true) && buffs_allowed(&s, &up, true));
+        up.stop_buffs_city = true;
+        assert!(!buffs_allowed(&s, &up, true));
+        assert!(heal_allowed(&s, &up, false) && buffs_allowed(&s, &up, false));
+
+        let mut chat = s.clone();
+        chat.open_chat = true;
+        assert!(heal_allowed(&chat, &up, false) && buffs_allowed(&chat, &up, false));
+        up.stop_with_chat = true;
+        assert!(!heal_allowed(&chat, &up, false) && !buffs_allowed(&chat, &up, false));
+
+        let with = |id| {
+            let mut v = s.clone();
+            v.status_slots[3] = id;
+            v
+        };
+        assert!(!heal_allowed(&with(sid::VERIFICATION), &up, false));
+        assert!(!buffs_allowed(&with(sid::VERIFICATION), &up, false));
+        assert!(!heal_allowed(&with(sid::COMPETITIVA), &up, false));
+        assert!(buffs_allowed(&with(sid::COMPETITIVA), &up, false));
+    }
+
+    #[test]
+    fn spammer_state_follows_the_snapshot() {
+        let shared = SharedState::new(Profile::new("T"), Vec::new());
+        assert!(hot_spam_state(&shared, false).is_none());
+        let mut s = healthy(7);
+        shared.update_hot_cache(&s);
+        assert_eq!(hot_spam_state(&shared, true), Some((7, false)));
+        s.status_slots[2] = sid::RIDDING;
+        s.open_chat = true;
+        shared.update_hot_cache(&s);
+        assert_eq!(hot_spam_state(&shared, false), Some((7, true)));
+        assert!(hot_spam_state(&shared, true).is_none());
+        shared.update_hot_cache(&GameSnapshot { bad_addresses: true, hwnd: 7, ..Default::default() });
+        assert!(hot_spam_state(&shared, false).is_none());
+    }
+
+    #[test]
+    fn wrong_addresses_warn_after_a_grace_period() {
+        let shared = SharedState::new(Profile::new("T"), Vec::new());
+        let bad = || shared.bad_addresses.load(Ordering::Relaxed);
+        let (t, mut since) = (Instant::now(), None);
+        watch_addresses(&shared, true, &mut since, t);
+        assert!(!bad());
+        watch_addresses(&shared, false, &mut since, t + BAD_ADDRESSES_GRACE);
+        watch_addresses(&shared, true, &mut since, t + BAD_ADDRESSES_GRACE);
+        assert!(!bad());
+        watch_addresses(&shared, true, &mut since, t + BAD_ADDRESSES_GRACE * 2);
+        assert!(bad());
+        watch_addresses(&shared, false, &mut since, t + BAD_ADDRESSES_GRACE * 3);
+        assert!(!bad());
+    }
+
+    #[test]
+    fn potion_limit_warns_once_until_reset() {
+        let u = PotionUse::default();
+        assert_eq!([1, 2, 3].map(|_| u.add(Potion::Hp, 2)), [None, Some(2), None]);
+        assert_eq!((u.get(Potion::Hp), u.get(Potion::Sp)), (3, 0));
+        u.reset(Potion::Hp);
+        assert_eq!([1, 2].map(|_| u.add(Potion::Hp, 2)), [None, Some(2)]);
+        assert!((0..50).all(|_| u.add(Potion::Ygg, 0).is_none()));
+    }
+
+    #[test]
+    fn a_potion_counts_when_hp_rises_not_per_key_press() {
+        let game = FakeGame::new();
+        let shared = game.shared(Profile::new("T"));
+        let server = shared.clone();
+        let h = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            server.snapshot.write().unwrap().current_hp = 700;
+            thread::sleep(Duration::from_millis(150));
+            server.snapshot.write().unwrap().current_hp = 900;
+        });
+        run_single_autopot(&shared, &pots(80, 0), false, false);
+        h.join().unwrap();
+        assert_eq!(shared.potions.get(Potion::Hp), 2);
+        let keys = game.keys();
+        assert!(keys.len() > 4 && keys.iter().all(|&k| k == F1), "{keys:?}");
     }
 
     #[test]

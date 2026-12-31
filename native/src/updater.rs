@@ -17,6 +17,7 @@ use windows_sys::Win32::Networking::WinHttp::{
     WINHTTP_FLAG_SECURE, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER,
     WINHTTP_QUERY_STATUS_CODE,
 };
+use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
 
 #[derive(Debug, Clone)]
 pub struct UpdateInfo {
@@ -26,6 +27,8 @@ pub struct UpdateInfo {
     pub download_url: String,
     pub asset_name: String,
     pub asset_size: u64,
+    /// `sha256:<hex>` published by GitHub for the asset; empty when missing.
+    pub asset_digest: String,
 }
 
 #[derive(Debug, Clone)]
@@ -74,10 +77,18 @@ pub fn parse_semver(raw: &str) -> Option<(u32, u32, u32, u32)> {
     ))
 }
 
-pub fn check_for_update() -> Option<UpdateInfo> {
+/// `Ok(None)` = already up to date; `Err` = the check itself failed.
+pub fn check_for_update() -> Result<Option<UpdateInfo>, String> {
+    let bytes = winhttp_get_bytes(LATEST_RELEASE_API_URL, 6_000, None, None)?;
+    let json: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if json.get("tag_name").is_none() {
+        return Err("Resposta inesperada do GitHub.".to_string());
+    }
+    Ok(newer_release(&json))
+}
+
+fn newer_release(json: &Value) -> Option<UpdateInfo> {
     let current = parse_semver(APP_VERSION)?;
-    let bytes = winhttp_get_bytes(LATEST_RELEASE_API_URL, 6_000, None, None).ok()?;
-    let json: Value = serde_json::from_slice(&bytes).ok()?;
 
     if json.get("draft").and_then(|v| v.as_bool()) == Some(true)
         || json.get("prerelease").and_then(|v| v.as_bool()) == Some(true)
@@ -117,6 +128,11 @@ pub fn check_for_update() -> Option<UpdateInfo> {
     let download_url = asset.get("browser_download_url")?.as_str()?.to_string();
     let asset_name = asset.get("name")?.as_str()?.to_string();
     let asset_size = asset.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+    let asset_digest = asset
+        .get("digest")
+        .and_then(|d| d.as_str())
+        .unwrap_or("")
+        .to_string();
 
     Some(UpdateInfo {
         tag_name: tag,
@@ -133,7 +149,43 @@ pub fn check_for_update() -> Option<UpdateInfo> {
         download_url,
         asset_name,
         asset_size,
+        asset_digest,
     })
+}
+
+fn sha256_hex(data: &[u8]) -> Result<String, String> {
+    let len = u32::try_from(data.len()).map_err(|_| "Arquivo grande demais.".to_string())?;
+    let mut hash = [0u8; 32];
+    let status = unsafe {
+        BCryptHash(
+            BCRYPT_SHA256_ALG_HANDLE,
+            std::ptr::null(),
+            0,
+            data.as_ptr(),
+            len,
+            hash.as_mut_ptr(),
+            hash.len() as u32,
+        )
+    };
+    if status != 0 {
+        return Err("Falha ao calcular o SHA-256 da atualização.".to_string());
+    }
+    Ok(hash.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Fails closed: a missing or malformed digest rejects the update too.
+fn verify_digest(data: &[u8], digest: &str) -> Result<(), String> {
+    let expected = digest
+        .strip_prefix("sha256:")
+        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or("A release não informa o SHA-256 do arquivo. Atualização não aplicada.")?;
+    if !sha256_hex(data)?.eq_ignore_ascii_case(expected) {
+        return Err(
+            "O arquivo baixado não confere com o SHA-256 da release. Atualização não aplicada."
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 pub fn download_and_apply_update(
@@ -184,6 +236,12 @@ pub fn download_and_apply_update(
         if cancel.load(Ordering::Relaxed) {
             return Err("Atualização cancelada.".to_string());
         }
+
+        on_progress(UpdateProgress {
+            percent: 0.89,
+            status: "Verificando arquivo...".to_string(),
+        });
+        verify_digest(&data, &info.asset_digest)?;
 
         let download_path = staging.join(&info.asset_name);
         fs::write(&download_path, &data).map_err(|e| e.to_string())?;
@@ -538,5 +596,50 @@ pub fn winhttp_get_bytes(
         WinHttpCloseHandle(connect);
         WinHttpCloseHandle(session);
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ABC: &str = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    #[test]
+    fn digest_accepts_only_matching_data() {
+        assert!(verify_digest(b"abc", ABC).is_ok());
+        assert!(verify_digest(b"abd", ABC).is_err());
+        assert!(verify_digest(b"ab", ABC).is_err());
+    }
+
+    #[test]
+    fn digest_missing_or_malformed_is_rejected() {
+        for d in ["", "sha256:", "sha256:ba78", &ABC[7..], &ABC.replace("sha256", "sha512")] {
+            assert!(verify_digest(b"abc", d).is_err(), "{d}");
+        }
+    }
+
+    #[test]
+    fn only_a_newer_release_is_offered() {
+        let release = |tag: &str, pre: bool| {
+            serde_json::json!({
+                "tag_name": tag, "prerelease": pre,
+                "assets": [{"name": "a.zip", "browser_download_url": "https://x/a.zip", "digest": ABC}]
+            })
+        };
+        assert!(newer_release(&release(APP_VERSION, false)).is_none());
+        assert!(newer_release(&release("v999.0.0", true)).is_none());
+        assert_eq!(newer_release(&release("v999.0.0", false)).unwrap().asset_digest, ABC);
+    }
+
+    #[test]
+    #[ignore = "uses the network: checks the published release"]
+    fn digest_matches_published_release() {
+        let bytes = winhttp_get_bytes(LATEST_RELEASE_API_URL, 10_000, None, None).unwrap();
+        let json: Value = serde_json::from_slice(&bytes).unwrap();
+        let asset = &json["assets"][0];
+        let url = asset["browser_download_url"].as_str().unwrap();
+        let data = winhttp_get_bytes(url, 60_000, None, None).unwrap();
+        verify_digest(&data, asset["digest"].as_str().unwrap()).unwrap();
     }
 }

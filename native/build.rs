@@ -102,6 +102,9 @@ fn embed_windows_resources(repo_root: &PathBuf, out_dir: &PathBuf) {
         append_res_entry(&mut res, 24, 1, &manifest_bytes);
     }
 
+    // RT_VERSION (type=16, id=1): name and version shown in the file's Properties
+    append_res_entry(&mut res, 16, 1, &version_info());
+
     let res_path = out_dir.join("escobar.res");
     if fs::write(&res_path, &res).is_ok() {
         // GNU ld / lld-link on Windows natively accepts .res OR we can check if rust-lld links .res cleanly!
@@ -111,6 +114,69 @@ fn embed_windows_resources(repo_root: &PathBuf, out_dir: &PathBuf) {
             println!("cargo:rustc-link-arg-bin=EscobarTools={}", obj_path.display());
         }
     }
+}
+
+/// One node of the VS_VERSIONINFO tree: length, value length, type, key, value, children.
+fn version_node(key: &str, value: &[u8], value_len: usize, is_text: bool, children: &[Vec<u8>]) -> Vec<u8> {
+    let pad = |v: &mut Vec<u8>| while v.len() % 4 != 0 { v.push(0) };
+    let mut out = vec![0u8; 2];
+    out.extend_from_slice(&(value_len as u16).to_le_bytes());
+    out.extend_from_slice(&(is_text as u16).to_le_bytes());
+    out.extend(utf16z(key));
+    pad(&mut out);
+    out.extend_from_slice(value);
+    for child in children {
+        pad(&mut out);
+        out.extend_from_slice(child);
+    }
+    let len = out.len() as u16;
+    out[..2].copy_from_slice(&len.to_le_bytes());
+    out
+}
+
+fn utf16z(s: &str) -> Vec<u8> {
+    s.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect()
+}
+
+fn version_info() -> Vec<u8> {
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap();
+    let part = |i: usize| -> u32 {
+        version.split(['.', '-', '+']).nth(i).and_then(|p| p.parse().ok()).unwrap_or(0)
+    };
+    let (high, low) = (part(0) << 16 | part(1), part(2) << 16);
+
+    // VS_FIXEDFILEINFO: signature, struct version, file version, product version, flags mask,
+    // flags, OS (NT_WINDOWS32), type (APP), subtype, date
+    let fixed: Vec<u8> = [
+        0xFEEF_04BD, 0x0001_0000, high, low, high, low, 0x3F, 0, 0x0004_0004, 1, 0, 0, 0,
+    ]
+    .iter()
+    .flat_map(|v: &u32| v.to_le_bytes())
+    .collect();
+
+    let strings: Vec<Vec<u8>> = [
+        ("Comments", "https://github.com/Allves/EscobarTools"),
+        ("CompanyName", "EscobarTools"),
+        ("FileDescription", "EscobarTools"),
+        ("FileVersion", version.as_str()),
+        ("InternalName", "EscobarTools"),
+        ("LegalCopyright", "Licença MIT. Baseado no 4RTools."),
+        ("OriginalFilename", "EscobarTools.exe"),
+        ("ProductName", "EscobarTools"),
+        ("ProductVersion", version.as_str()),
+    ]
+    .iter()
+    .map(|(k, v)| {
+        let value = utf16z(v);
+        version_node(k, &value, value.len() / 2, true, &[])
+    })
+    .collect();
+
+    let table = version_node("041604B0", &[], 0, true, &strings);
+    let string_info = version_node("StringFileInfo", &[], 0, true, &[table]);
+    let translation = version_node("Translation", &[0x16, 0x04, 0xB0, 0x04], 4, false, &[]);
+    let var_info = version_node("VarFileInfo", &[], 0, true, &[translation]);
+    version_node("VS_VERSION_INFO", &fixed, fixed.len(), false, &[string_info, var_info])
 }
 
 fn append_res_entry(out: &mut Vec<u8>, res_type: u16, res_id: u16, data: &[u8]) {

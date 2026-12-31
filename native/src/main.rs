@@ -5,6 +5,7 @@ mod buffs;
 mod config;
 mod engine;
 mod keymacro;
+mod logfile;
 mod monitor;
 mod keys;
 mod profile;
@@ -17,12 +18,13 @@ use crate::ui::EscobarApp;
 use egui::Vec2;
 
 fn main() -> eframe::Result<()> {
+    logfile::install_panic_hook();
     updater::cleanup_old_files();
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(format!("{} — {}", APP_NAME, APP_VERSION))
-        .with_inner_size(Vec2::new(920.0, 640.0))
-        .with_min_inner_size(Vec2::new(820.0, 560.0));
+        .with_inner_size(Vec2::new(956.0, 640.0))
+        .with_min_inner_size(Vec2::new(856.0, 560.0));
 
     if let Some(icon) = assets::load_window_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
@@ -33,11 +35,16 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
-    eframe::run_native(
+    let result = eframe::run_native(
         APP_NAME,
         options,
         Box::new(|cc| Ok(Box::new(EscobarApp::new(cc)))),
-    )
+    );
+    match &result {
+        Ok(()) => logfile::write("Encerrado"),
+        Err(e) => logfile::write(&format!("ERRO ao abrir a janela: {e}")),
+    }
+    result
 }
 
 #[cfg(test)]
@@ -147,6 +154,44 @@ mod tests {
         let shared = engine::SharedState::new(Profile::new("T"), cities);
         assert!(shared.is_city("prontera"));
         assert!(!shared.is_city("") && !shared.is_city("prt_fild08"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_chat_and_status_addresses_come_from_the_file() {
+        let parse = |extra: &str| -> config::ClientDto {
+            serde_json::from_str(&format!(r#"{{"name":"X","hpAddress":"00001000"{extra}}}"#)).unwrap()
+        };
+        let old = parse("");
+        assert_eq!(old.chat_addr(), config::OPEN_CHAT_ADDRESS);
+        assert_eq!(old.status_addr(), 0x1000 + config::STATUS_BUFFER_OFFSET);
+        let new = parse(r#","chatAddress":"00002000","statusOffset":"10""#);
+        assert_eq!((new.chat_addr(), new.status_addr()), (0x2000, 0x1010));
+
+        let shipped: Vec<config::ClientDto> =
+            serde_json::from_str(include_str!("../../supported_servers.json")).unwrap();
+        assert_eq!(shipped[0].chat_addr(), config::OPEN_CHAT_ADDRESS);
+        assert_eq!(shipped[0].status_addr(), 0x015D8668 + config::STATUS_BUFFER_OFFSET);
+    }
+
+    #[test]
+    fn test_corrupt_profile_is_restored_from_backup() {
+        let tmp = std::env::temp_dir().join("escobar_test_backup");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let mut p = Profile::new("Farm");
+        p.ahk.ahk_delay = 25;
+        p.save(&tmp).unwrap();
+        p.save(&tmp).unwrap(); // the second save backs up the first
+        let dir = tmp.join("Profile");
+        std::fs::write(dir.join("Farm.json"), "{cortado").unwrap();
+        assert_eq!(Profile::load(&tmp, "Farm").unwrap().ahk.ahk_delay, 25);
+        assert_eq!(std::fs::read_to_string(dir.join("Farm.json.corrompido")).unwrap(), "{cortado");
+        assert_eq!(profile::take_restored().as_deref(), Some("Farm"));
+        // backups and leftovers are not listed as profiles
+        assert_eq!(Profile::list_all(&tmp), ["Default", "Farm"]);
+        Profile::delete(&tmp, "Farm").unwrap();
+        assert!(!dir.join("Farm.json.bak").exists());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

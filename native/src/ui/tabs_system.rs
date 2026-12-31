@@ -364,6 +364,8 @@ pub fn render_profiles(app: &mut EscobarApp, ui: &mut egui::Ui) {
     });
 
     ui.add_space(10.0);
+    render_character_links(app, ui);
+    ui.add_space(10.0);
 
     card_frame(&p).show(ui, |ui| {
         ui.label(
@@ -379,7 +381,8 @@ pub fn render_profiles(app: &mut EscobarApp, ui: &mut egui::Ui) {
         let mut start_rename: Option<String> = None;
         let mut cancel_rename = false;
 
-        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+        let list_height = (ui.available_height() - 24.0).clamp(120.0, 320.0);
+        egui::ScrollArea::vertical().max_height(list_height).show(ui, |ui| {
             for p_name in &app.profiles {
                 let is_active = p_name == &app.profile.name;
                 let is_selected = app.selected_profile_list.as_deref() == Some(p_name.as_str());
@@ -489,9 +492,14 @@ pub fn render_profiles(app: &mut EscobarApp, ui: &mut egui::Ui) {
                     app.profiles = Profile::list_all(&app.base_dir);
                     if app.profile.name == old_name {
                         app.profile.name = final_name.clone();
-                        app.save_ui_preferences();
                         app.engine.sync_profile(&app.profile);
                     }
+                    for linked in app.character_profiles.values_mut() {
+                        if *linked == old_name {
+                            *linked = final_name.clone();
+                        }
+                    }
+                    app.save_ui_preferences();
                     app.selected_profile_list = Some(final_name.clone());
                     app.set_banner(
                         format!("Perfil '{}' renomeado para '{}'.", old_name, final_name),
@@ -514,6 +522,8 @@ pub fn render_profiles(app: &mut EscobarApp, ui: &mut egui::Ui) {
             }
             match Profile::delete(&app.base_dir, &name) {
                 Ok(()) => {
+                    app.character_profiles.retain(|_, linked| *linked != name);
+                    app.save_ui_preferences();
                     app.profiles = Profile::list_all(&app.base_dir);
                     app.selected_profile_list = Some(app.profile.name.clone());
                     app.set_banner(format!("Perfil '{}' removido.", name), false);
@@ -522,6 +532,65 @@ pub fn render_profiles(app: &mut EscobarApp, ui: &mut egui::Ui) {
             }
         }
     });
+}
+
+/// Links the character in the game to the profile in use, and lists the existing links.
+fn render_character_links(app: &mut EscobarApp, ui: &mut egui::Ui) {
+    let p = app.palette;
+    let snap = app.engine.snapshot();
+    let character = snap.character_name.trim().to_string();
+    let mut changed = false;
+
+    card_frame(&p).show(ui, |ui| {
+        ui.label(
+            RichText::new("Perfil automático por personagem")
+                .strong()
+                .color(p.accent_title),
+        );
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            if !snap.connected || character.is_empty() {
+                ui.label(
+                    RichText::new("Entre no jogo para vincular o personagem ao perfil em uso.")
+                        .size(11.5)
+                        .color(p.text_muted),
+                );
+            } else if app.character_profiles.get(&character) != Some(&app.profile.name)
+                && ui
+                    .button(format!("Usar '{}' sempre com {character}", app.profile.name))
+                    .on_hover_text(
+                        "Ao trocar para este personagem, o perfil é carregado sozinho e AUTO/HEAL são desligados",
+                    )
+                    .clicked()
+            {
+                app.character_profiles.insert(character.clone(), app.profile.name.clone());
+                changed = true;
+            }
+        });
+
+        let mut remove: Option<String> = None;
+        egui::ScrollArea::vertical().id_salt("char_links").max_height(66.0).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (name, linked) in &app.character_profiles {
+                    if ui
+                        .button(RichText::new(format!("{name}: {linked}  ×")).size(11.0))
+                        .on_hover_text("Clique para remover o vínculo")
+                        .clicked()
+                    {
+                        remove = Some(name.clone());
+                    }
+                }
+            });
+        });
+        if let Some(name) = remove {
+            app.character_profiles.remove(&name);
+            changed = true;
+        }
+    });
+
+    if changed {
+        app.save_ui_preferences();
+    }
 }
 
 // =========================================================================

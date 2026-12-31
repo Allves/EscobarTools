@@ -2,13 +2,15 @@ use crate::buffs::{
     parse_status_id_str, status_id as sid, status_id_to_enum_name, DEBUFF_LIST, SKILL_CATEGORIES,
     STUFF_CATEGORIES,
 };
-use crate::config::PROFILE_FOLDER;
+use crate::config::{write_atomic, PROFILE_FOLDER};
 use crate::keys::WpfKey;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
 
 /// Ordered buff mapping (`Vec<(status_id, WpfKey)>`) preserving exact buff order for `AutobuffSkill`
 /// (and serializing cleanly as a JSON object keyed by C# `EffectStatusIDs` enum name).
@@ -123,6 +125,53 @@ pub struct UserPreferences {
     /// Minimum time before the same status-cure key is pressed again.
     #[serde(default = "default_cure_cooldown")]
     pub cure_cooldown_ms: u32,
+    /// Warn after about this many uses of: HP potion, SP potion, Yggdrasil (0 = off).
+    #[serde(default)]
+    pub potion_limits: [u32; 3],
+}
+
+const BACKUP_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+static RESTORED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Name of a profile recovered from its backup since the last call.
+pub fn take_restored() -> Option<String> {
+    RESTORED.lock().ok().and_then(|mut r| r.take())
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(".");
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+/// Keeps `<profile>.json.bak`, renewed at most once a day and only from a readable file.
+fn backup_daily(path: &Path) {
+    let bak = with_suffix(path, "bak");
+    let recent = fs::metadata(&bak)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < BACKUP_EVERY));
+    if recent {
+        return;
+    }
+    if let Ok(text) = fs::read_to_string(path) {
+        if serde_json::from_str::<Value>(&text).is_ok() {
+            let _ = write_atomic(&bak, &text);
+        }
+    }
+}
+
+/// Puts the backup back in place of an unreadable profile, which is kept as `.corrompido`.
+fn restore_backup(path: &Path, name: &str) -> Option<Value> {
+    let text = fs::read_to_string(with_suffix(path, "bak")).ok()?;
+    let root = serde_json::from_str(&text).ok()?;
+    fs::copy(path, with_suffix(path, "corrompido")).ok()?;
+    write_atomic(path, &text).ok()?;
+    crate::logfile::write(&format!("Perfil '{name}' ilegível: backup restaurado"));
+    if let Ok(mut r) = RESTORED.lock() {
+        *r = Some(name.to_string());
+    }
+    Some(root)
 }
 
 fn default_cure_cooldown() -> u32 { 200 }
@@ -177,6 +226,7 @@ impl Default for UserPreferences {
             ammo2_key: WpfKey::NONE,
             stop_spammers_bot: false,
             cure_cooldown_ms: default_cure_cooldown(),
+            potion_limits: [0; 3],
         }
     }
 }
@@ -691,9 +741,12 @@ impl Profile {
             return Ok(p);
         }
 
-        let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        let root: Value = serde_json::from_str(&content)
-            .map_err(|e| format!("Erro ao ler perfil '{}': {}", name, e))?;
+        let content = fs::read(&path).map_err(|e| e.to_string())?;
+        let root: Value = match serde_json::from_slice(&content) {
+            Ok(root) => root,
+            Err(e) => restore_backup(&path, name)
+                .ok_or_else(|| format!("Erro ao ler perfil '{}': {}", name, e))?,
+        };
 
         let mut p = Self::new(name);
 
@@ -973,7 +1026,8 @@ impl Profile {
         root.insert("Rein".to_string(), encode_str(rein_val));
 
         let pretty = serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())?;
-        fs::write(path, pretty).map_err(|e| e.to_string())
+        backup_daily(&path);
+        write_atomic(&path, &pretty)
     }
 
     pub fn list_all(base_dir: &Path) -> Vec<String> {
@@ -1061,6 +1115,7 @@ impl Profile {
         } else {
             loaded.save(base_dir)?;
             let _ = fs::remove_file(&old_path);
+            let _ = fs::remove_file(with_suffix(&old_path, "bak"));
         }
         Ok(dst.to_string())
     }
@@ -1071,7 +1126,8 @@ impl Profile {
         }
         let path = base_dir.join(PROFILE_FOLDER).join(format!("{}.json", name));
         if path.exists() {
-            fs::remove_file(path).map_err(|e| e.to_string())?;
+            fs::remove_file(&path).map_err(|e| e.to_string())?;
+            let _ = fs::remove_file(with_suffix(&path, "bak"));
         }
         Ok(())
     }

@@ -1,9 +1,11 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const APP_NAME: &str = "EscobarTools";
-pub const APP_VERSION: &str = "v1.2.0";
+pub const APP_VERSION: &str = "v1.3.0";
 pub const GITHUB_LINK: &str = "https://github.com/Allves/EscobarTools";
 pub const LATEST_RELEASE_API_URL: &str =
     "https://api.github.com/repos/Allves/EscobarTools/releases/latest";
@@ -18,6 +20,24 @@ pub const OPEN_CHAT_ADDRESS: usize = 0x012A714C;
 const EDDA_HP_ADDRESS: &str = "015D8668";
 const EDDA_MAP_ADDRESS: &str = "011EDEE8";
 pub const STATUS_BUFFER_OFFSET: usize = 0x474;
+
+/// Writes to a temporary file and swaps it in, so a crash never leaves a half-written file.
+pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let write = || -> std::io::Result<()> {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        fs::rename(&tmp, path)
+    };
+    write().map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
 
 pub fn app_base_dir() -> PathBuf {
     std::env::current_exe()
@@ -40,6 +60,12 @@ pub struct ClientDto {
     pub name_address: String,
     #[serde(default)]
     pub map_address: Option<String>,
+    /// "Chat open" flag; absent = `OPEN_CHAT_ADDRESS`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_address: Option<String>,
+    /// Status list, counted from the HP address; absent = `STATUS_BUFFER_OFFSET`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_offset: Option<String>,
     #[serde(default)]
     pub hp_address_pointer: u32,
     #[serde(default)]
@@ -64,6 +90,8 @@ impl ClientDto {
             hp_address: hp_hex.to_uppercase(),
             name_address: name_hex.to_uppercase(),
             map_address: map_hex.map(|s| s.to_uppercase()),
+            chat_address: None,
+            status_offset: None,
             hp_address_pointer: hp_ptr,
             name_address_pointer: name_ptr,
             map_address_pointer: map_ptr,
@@ -84,6 +112,26 @@ impl ClientDto {
             .and_then(parse_hex_addr)
             .unwrap_or(self.map_address_pointer) as usize
     }
+
+    pub fn chat_addr(&self) -> usize {
+        self.chat_address
+            .as_deref()
+            .and_then(parse_hex_addr)
+            .map_or(OPEN_CHAT_ADDRESS, |a| a as usize)
+    }
+
+    /// 0 when the HP address is unknown.
+    pub fn status_addr(&self) -> usize {
+        let offset = self
+            .status_offset
+            .as_deref()
+            .and_then(parse_hex_addr)
+            .map_or(STATUS_BUFFER_OFFSET, |o| o as usize);
+        match self.hp_addr() {
+            0 => 0,
+            hp => hp + offset,
+        }
+    }
 }
 
 pub fn parse_hex_addr(hex: &str) -> Option<u32> {
@@ -102,6 +150,8 @@ pub fn default_servers() -> Vec<ClientDto> {
         hp_address: EDDA_HP_ADDRESS.to_string(),
         name_address: "015DB2B8".to_string(),
         map_address: Some(EDDA_MAP_ADDRESS.to_string()),
+        chat_address: Some(format!("{OPEN_CHAT_ADDRESS:08X}")),
+        status_offset: Some(format!("{STATUS_BUFFER_OFFSET:X}")),
         hp_address_pointer: 22906472,
         name_address_pointer: 22917816,
         map_address_pointer: 18800360,
@@ -140,7 +190,7 @@ pub fn load_supported_servers(base_dir: &Path) -> Vec<ClientDto> {
 pub fn save_supported_servers(base_dir: &Path, servers: &[ClientDto]) -> Result<(), String> {
     let path = base_dir.join(SUPPORTED_SERVERS_FILE);
     let json = serde_json::to_string_pretty(servers).map_err(|e| e.to_string())?;
-    fs::write(path, json).map_err(|e| e.to_string())
+    write_atomic(&path, &json)
 }
 
 pub fn default_cities() -> Vec<String> {
@@ -174,7 +224,7 @@ pub fn load_city_list(base_dir: &Path) -> Vec<String> {
     }
     let defaults = default_cities();
     if let Ok(json) = serde_json::to_string_pretty(&defaults) {
-        let _ = fs::write(path, json);
+        let _ = write_atomic(&path, &json);
     }
     defaults
 }
@@ -190,6 +240,9 @@ pub struct AppState {
     pub use_system_font: bool, // true = Segoe UI, false = egui default
     #[serde(default = "default_true_flag")]
     pub minimize_to_tray: bool,
+    /// Character name -> profile loaded when that character enters the game.
+    #[serde(default)]
+    pub character_profiles: BTreeMap<String, String>,
 }
 
 fn default_theme_name() -> String {
@@ -207,6 +260,7 @@ impl Default for AppState {
             theme: default_theme_name(),
             use_system_font: true,
             minimize_to_tray: true,
+            character_profiles: BTreeMap::new(),
         }
     }
 }
@@ -222,7 +276,7 @@ pub fn load_app_state(base_dir: &Path) -> AppState {
 pub fn save_app_state(base_dir: &Path, state: &AppState) {
     let path = base_dir.join(APP_STATE_FILE);
     if let Ok(json) = serde_json::to_string_pretty(state) {
-        let _ = fs::write(path, json);
+        let _ = write_atomic(&path, &json);
     }
 }
 

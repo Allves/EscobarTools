@@ -8,9 +8,17 @@ Ferramenta auxiliar para Ragnarok Online (pré-renovação 99/70).
 | :---: | :---: |
 | ![Início](docs/screenshots/home.png) | ![Autobuff](docs/screenshots/autobuff.png) |
 
-| Macros (ATK × DEF, Songs e Switch) | Ajustes (28 Temas, Fonte e Bandeja) |
+| Macros (ATK × DEF, Songs e Switch) | Macro Livre |
 | :---: | :---: |
-| ![Macros](docs/screenshots/macros.png) | ![Ajustes](docs/screenshots/settings.png) |
+| ![Macros](docs/screenshots/macros.png) | ![Macro Livre](docs/screenshots/macro-livre.png) |
+
+| Rédea | Monitor de Preços EDDA |
+| :---: | :---: |
+| ![Rédea](docs/screenshots/redea.png) | ![Monitor de Preços EDDA](docs/screenshots/monitor.png) |
+
+| Perfis (com perfil automático por personagem) | Ajustes (28 Temas, Fonte e Bandeja) |
+| :---: | :---: |
+| ![Perfis](docs/screenshots/perfis.png) | ![Ajustes](docs/screenshots/settings.png) |
 
 ## Funcionalidades
 
@@ -22,9 +30,11 @@ Ferramenta auxiliar para Ragnarok Online (pré-renovação 99/70).
 - **Skill Spammer**, **Skill Timer**, **Macro Songs**, **Macro Switch**, **ATK x DEF**, **Auto Switch** e **AutoSwitch Heal**.
 - **Macro Livre**: sequência de teclas e cliques com tempo exato em ms, gravação, gatilho por tecla ou botão do mouse. Só lê teclas, nunca a memória do jogo, e toda execução exige apertar o gatilho.
 - **Rédea**: desmontar ao atacar ou por teclas escolhidas, usar Asa de Mosca montado e montar sozinho após X segundos parado (opcional).
-- **Monitor de Preços**: alertas do mercado do Edda World, com busca, histórico e aviso do Windows. Consulta só o site, nunca a memória do jogo, e não envia teclas.
+- **Monitor de Preços EDDA**: alertas do mercado do Edda World, com busca, histórico e aviso do Windows. Consulta só o site, nunca a memória do jogo, e não envia teclas.
 - **Transfer Item** (Alt + clique direito) para mover itens entre armazém e inventário.
-- **Perfis**: criar, duplicar, renomear e remover configurações na pasta `Profile`, carregando automaticamente o último perfil utilizado.
+- **Perfis**: criar, duplicar, renomear e remover configurações na pasta `Profile`, carregando automaticamente o último perfil utilizado. Cada perfil tem um backup diário (`.json.bak`), restaurado sozinho se o arquivo se corromper.
+- **Perfil automático por personagem** (opcional): vincule um personagem a um perfil em *Ajustes → Perfis* e ele é carregado quando o personagem entra no jogo.
+- **Contagem de poções**: estimativa de usos de HP, SP e Yggdrasil, com aviso do Windows ao chegar no número escolhido.
 - Pausas automáticas: na cidade, com o chat aberto e em personagem competitivo, com badges ao vivo na barra superior.
 - **28 temas** (14 escuros com *Edda* como padrão + 14 claros), escolhidos em uma lista com troca *Escuro/Claro*, escolha de fonte (`Segoe UI` ou `egui padrão`) e **minimizar para a bandeja do sistema**.
 - **Auto-atualizador integrado** via GitHub Releases preservando perfis e servidores customizados.
@@ -37,6 +47,18 @@ Todos os IDs de status foram conferidos com a tabela `efstids.lub` do cliente.
 2. Execute o `EscobarTools.exe` (ele pede permissão de administrador para enviar teclas ao jogo).
 3. Abra o jogo. O EscobarTools conecta sozinho ao primeiro cliente listado em `supported_servers.json`.
 
+## Perfil automático por personagem
+
+1. Entre no jogo com o personagem. O nome dele aparece em **Char**, no topo do EscobarTools.
+2. Escolha o perfil desejado no seletor **Perfil**, também no topo.
+3. Em **Ajustes → Perfis**, clique em **Usar 'Perfil' sempre com Personagem**.
+
+Repita com cada personagem. Para remover um vínculo, clique nele na mesma tela.
+
+> **Atenção:** quando o perfil muda sozinho, **AUTO e HEAL são desligados**. Ligue-os de novo para continuar. Com o EscobarTools na bandeja, a troca pode acontecer só quando a janela for aberta.
+
+Um perfil escolhido manualmente continua em uso até você trocar de personagem ou reabrir o EscobarTools.
+
 ## Configuração do cliente
 
 O arquivo `supported_servers.json` (ao lado do exe) diz qual processo é o jogo e onde ler HP, SP e nome na memória:
@@ -47,12 +69,19 @@ O arquivo `supported_servers.json` (ao lado do exe) diz qual processo é o jogo 
     "name": "NomeDoExecutavel",
     "description": "Meu Servidor",
     "hpAddress": "015D8668",
-    "nameAddress": "015DB2B8"
+    "nameAddress": "015DB2B8",
+    "mapAddress": "011EDEE8",
+    "chatAddress": "012A714C",
+    "statusOffset": "474"
   }
 ]
 ```
 
-Se o cliente for atualizado e o HP ou o nome pararem de aparecer, esses endereços precisam ser atualizados.
+`mapAddress`, `chatAddress` e `statusOffset` (distância da lista de buffs até o endereço do HP) são opcionais; sem `chatAddress` e `statusOffset`, valem os valores do exemplo.
+
+Se o cliente for atualizado e os endereços deixarem de valer, o EscobarTools pausa o que depende do jogo e avisa. Nesse caso, esses endereços precisam ser atualizados.
+
+Se algo der errado, o `EscobarTools.log` (ao lado do exe) registra conexões e erros. Ele fica só no seu computador.
 
 ## Compilando
 

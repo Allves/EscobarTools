@@ -1,4 +1,4 @@
-use crate::config::{ClientDto, MAX_BUFF_SLOTS, OPEN_CHAT_ADDRESS, STATUS_BUFFER_OFFSET};
+use crate::config::{ClientDto, MAX_BUFF_SLOTS, OPEN_CHAT_ADDRESS};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
@@ -7,12 +7,10 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
-use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
-};
+use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_VM_READ};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindow, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsWindowVisible, GW_OWNER,
+    IsWindow, IsWindowVisible, GW_OWNER,
 };
 
 #[derive(Debug, Clone)]
@@ -35,6 +33,8 @@ impl RunningProcess {
 #[derive(Debug, Clone)]
 pub struct GameSnapshot {
     pub connected: bool,
+    /// The game is open but the addresses do not hold HP/SP (`connected` is false then).
+    pub bad_addresses: bool,
     #[allow(dead_code)]
     pub pid: u32,
     pub hwnd: isize,
@@ -54,6 +54,7 @@ impl Default for GameSnapshot {
     fn default() -> Self {
         Self {
             connected: false,
+            bad_addresses: false,
             pid: 0,
             hwnd: 0,
             process_name: String::new(),
@@ -177,8 +178,8 @@ impl Drop for GameClient {
 
 impl GameClient {
     pub fn attach(proc_info: &RunningProcess, servers: &[ClientDto]) -> Result<Self, String> {
-        let access = PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE;
-        let handle = unsafe { OpenProcess(access, 0, proc_info.pid) };
+        // Read-only: the game's memory is never written.
+        let handle = unsafe { OpenProcess(PROCESS_VM_READ, 0, proc_info.pid) };
         if handle.is_null() {
             return Err(format!(
                 "Não foi possível abrir o processo {} (PID {}). Execute o EscobarTools como Administrador.",
@@ -220,11 +221,8 @@ impl GameClient {
             client.hp_addr = dto.hp_addr();
             client.name_addr = dto.name_addr();
             client.map_addr = dto.map_addr();
-            client.status_addr = if client.hp_addr != 0 {
-                client.hp_addr + STATUS_BUFFER_OFFSET
-            } else {
-                0
-            };
+            client.status_addr = dto.status_addr();
+            client.open_chat_addr = dto.chat_addr();
         } else {
             client.open_chat_addr = 0;
         }
@@ -269,11 +267,25 @@ impl GameClient {
         };
 
         // 1. HP, MaxHP, SP, MaxSP in ONE 16-byte syscall
-        if self.hp_addr != 0 && read_handle_bytes(self.handle, self.hp_addr, &mut self.vitals_buf) {
+        let vitals_read =
+            self.hp_addr != 0 && read_handle_bytes(self.handle, self.hp_addr, &mut self.vitals_buf);
+        if vitals_read {
             snap.current_hp = u32::from_le_bytes(self.vitals_buf[0..4].try_into().unwrap());
             snap.max_hp = u32::from_le_bytes(self.vitals_buf[4..8].try_into().unwrap());
             snap.current_sp = u32::from_le_bytes(self.vitals_buf[8..12].try_into().unwrap());
             snap.max_sp = u32::from_le_bytes(self.vitals_buf[12..16].try_into().unwrap());
+        }
+
+        let window_open = unsafe { IsWindow(self.hwnd as HWND) } != 0;
+        let trusted = self.hp_addr == 0 || (vitals_read && vitals_are_plausible(&snap));
+        if !window_open || !trusted {
+            // Workers treat this as "no game", so nothing acts on garbage.
+            return GameSnapshot {
+                pid: self.pid,
+                hwnd: self.hwnd,
+                bad_addresses: window_open,
+                ..Default::default()
+            };
         }
 
         // 2. All 100 status slots in ONE 400-byte syscall
@@ -301,6 +313,20 @@ impl GameClient {
 
         snap
     }
+}
+
+/// Everything zeroed is the login screen. The maximum may drop below the current value for an
+/// instant when gear is swapped, hence the slack.
+fn vitals_are_plausible(s: &GameSnapshot) -> bool {
+    const MAX_HP: u32 = 10_000_000;
+    const MAX_SP: u32 = 1_000_000;
+    if (s.current_hp, s.max_hp, s.current_sp, s.max_sp) == (0, 0, 0, 0) {
+        return true;
+    }
+    (1..=MAX_HP).contains(&s.max_hp)
+        && s.max_sp <= MAX_SP
+        && s.current_hp <= s.max_hp * 2
+        && s.current_sp <= s.max_sp * 2
 }
 
 /// `prontera.gat` -> `prontera`; anything that cannot be a map name (wrong address) becomes empty.
@@ -481,7 +507,28 @@ pub fn enumerate_all_windowed_process_names() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::clean_map_name;
+    use super::{clean_map_name, vitals_are_plausible, GameSnapshot};
+
+    #[test]
+    fn garbage_vitals_are_refused() {
+        let ok = |hp, max_hp, sp, max_sp| {
+            vitals_are_plausible(&GameSnapshot {
+                current_hp: hp,
+                max_hp,
+                current_sp: sp,
+                max_sp,
+                ..Default::default()
+            })
+        };
+        assert!(ok(0, 0, 0, 0)); // login screen
+        assert!(ok(0, 9000, 10, 500)); // dead
+        assert!(ok(9000, 9000, 500, 500));
+        assert!(ok(9500, 9000, 500, 480)); // gear swap
+        assert!(!ok(50, 0, 0, 0));
+        assert!(!ok(9000, 100, 0, 0));
+        assert!(!ok(1, 0x7FF6_1234, 0, 0));
+        assert!(!ok(u32::MAX, u32::MAX, u32::MAX, u32::MAX));
+    }
 
     #[test]
     fn map_names_are_cleaned_and_garbage_is_dropped() {

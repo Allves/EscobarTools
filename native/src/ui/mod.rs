@@ -24,7 +24,7 @@ use crate::win32::input::{is_vk_down, open_url, play_wav_async, poll_any_pressed
 use crate::win32::memory::{enumerate_supported_processes, RunningProcess};
 use crate::win32::tray::SystemTray;
 use egui::{Color32, CornerRadius, RichText, Stroke, TextureHandle, Vec2};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -594,7 +594,7 @@ pub struct UpdateUiState {
     pub status_text: String,
     pub error_text: Option<String>,
     pub cancel_flag: Arc<AtomicBool>,
-    pub bg_result: Arc<Mutex<Option<Option<UpdateInfo>>>>,
+    pub bg_result: Arc<Mutex<Option<Result<Option<UpdateInfo>, String>>>>,
     pub bg_progress: Arc<Mutex<Option<UpdateProgress>>>,
     pub bg_done: Arc<Mutex<Option<Result<PathBuf, String>>>>,
     pub manual_check_toast: Option<(String, Instant)>,
@@ -634,6 +634,8 @@ pub struct EscobarApp {
     _keymacro_hook: KeyMacroHook,
     /// Index of the macro being recorded, if any.
     pub recording_macro: Option<usize>,
+    /// Macro Livre card open for editing (one at a time).
+    pub expanded_keymacro: Option<usize>,
     pub tray: SystemTray,
     pub monitor: Arc<Monitor>,
     pub monitor_ui: tabs_monitor::MonitorUi,
@@ -647,6 +649,9 @@ pub struct EscobarApp {
     pub palette: ThemePalette,
     pub use_system_font: bool,
     pub minimize_to_tray: bool,
+    /// Character name -> profile loaded when it enters the game.
+    pub character_profiles: BTreeMap<String, String>,
+    last_character: String,
     was_minimized: bool,
 
     // Grouped sub-tab states
@@ -742,6 +747,7 @@ impl EscobarApp {
             _kbd_hook: kbd_hook,
             _keymacro_hook: keymacro_hook,
             recording_macro: None,
+            expanded_keymacro: None,
             tray,
             monitor,
             monitor_ui: Default::default(),
@@ -753,6 +759,8 @@ impl EscobarApp {
             palette,
             use_system_font: app_state.use_system_font,
             minimize_to_tray: app_state.minimize_to_tray,
+            character_profiles: app_state.character_profiles,
+            last_character: String::new(),
             was_minimized: false,
             home_subtab: 0,
             autobuff_subtab: 0,
@@ -796,6 +804,7 @@ impl EscobarApp {
             theme: self.theme_kind.id().to_string(),
             use_system_font: self.use_system_font,
             minimize_to_tray: self.minimize_to_tray,
+            character_profiles: self.character_profiles.clone(),
         };
         save_app_state(&self.base_dir, &state);
     }
@@ -819,12 +828,44 @@ impl EscobarApp {
     pub fn save_profile(&mut self) {
         self.engine.sync_profile(&self.profile);
         if let Err(e) = self.profile.save(&self.base_dir) {
+            crate::logfile::write(&format!("Erro ao salvar perfil: {e}"));
             self.set_banner(format!("Erro ao salvar perfil: {}", e), true);
         }
     }
 
     pub fn set_banner(&mut self, msg: String, is_error: bool) {
         self.status_banner = Some((msg, is_error, Instant::now()));
+    }
+
+    /// Loads the linked profile when another character enters the game. Only on the change, so a
+    /// profile picked by hand afterwards stays.
+    fn follow_character(&mut self) {
+        let snap = self.engine.snapshot();
+        let name = snap.character_name.trim();
+        if !snap.connected || snap.max_hp == 0 || name.is_empty() || name == self.last_character {
+            return;
+        }
+        self.last_character = name.to_string();
+        let Some(target) = self.character_profiles.get(name).cloned() else {
+            return;
+        };
+        if target != self.profile.name && self.profiles.contains(&target) {
+            let was_on = self.engine.shared.main_active.load(Ordering::Relaxed)
+                || self.engine.shared.heal_active.load(Ordering::Relaxed);
+            self.switch_profile(&target);
+            if self.profile.name == target {
+                let off = if was_on { " AUTO e HEAL foram desligados." } else { "" };
+                self.set_banner(format!("{name}: perfil '{target}' carregado.{off}"), false);
+            }
+        }
+    }
+
+    fn not_connected_message(&self) -> String {
+        if self.engine.shared.bad_addresses.load(Ordering::Relaxed) {
+            "Endereços do jogo inválidos: não é possível ligar.".to_string()
+        } else {
+            "Selecione um cliente Ragnarok válido antes de iniciar!".to_string()
+        }
     }
 
     pub fn switch_profile(&mut self, name: &str) {
@@ -838,6 +879,7 @@ impl EscobarApp {
                 self.expanded_atkdef.clear();
                 self.expanded_songs.clear();
                 self.expanded_mswitch.clear();
+                self.expanded_keymacro = None;
                 save_last_profile(&self.base_dir, &self.profile.name);
                 self.engine.sync_profile(&self.profile);
                 self.set_banner(format!("Perfil '{}' carregado.", name), false);
@@ -875,10 +917,7 @@ impl EscobarApp {
             play_wav_async(assets::WAV_SPEECH_ON);
             SystemTray::notify_status_changed();
         } else {
-            self.set_banner(
-                "Selecione um cliente Ragnarok válido antes de iniciar!".to_string(),
-                true,
-            );
+            self.set_banner(self.not_connected_message(), true);
         }
     }
 
@@ -894,10 +933,7 @@ impl EscobarApp {
             play_wav_async(assets::WAV_HEALING_ON);
             SystemTray::notify_status_changed();
         } else {
-            self.set_banner(
-                "Selecione um cliente Ragnarok válido antes de iniciar cura!".to_string(),
-                true,
-            );
+            self.set_banner(self.not_connected_message(), true);
         }
     }
 
@@ -1015,21 +1051,26 @@ impl EscobarApp {
         self.prev_ui_heal_down = heal_down;
 
         if GlobalKeyboardHook::take_not_connected_warn() {
-            self.set_banner(
-                "Selecione um cliente Ragnarok válido antes de iniciar!".to_string(),
-                true,
-            );
+            self.set_banner(self.not_connected_message(), true);
         }
 
         if let Ok(mut guard) = self.update_ui.bg_result.try_lock() {
             if let Some(res) = guard.take() {
                 self.update_ui.checking = false;
-                if let Some(info) = res {
-                    self.update_ui.available = Some(info);
-                    self.update_ui.modal_open = true;
-                } else if self.manual_update_check {
-                    self.update_ui.manual_check_toast =
-                        Some(("Já está atualizado!".to_string(), Instant::now()));
+                let toast = match res {
+                    Ok(Some(info)) => {
+                        self.update_ui.available = Some(info);
+                        self.update_ui.modal_open = true;
+                        None
+                    }
+                    Ok(None) => Some("Já está atualizado!"),
+                    Err(e) => {
+                        crate::logfile::write(&format!("Falha ao verificar atualização: {e}"));
+                        Some("Falha ao verificar.")
+                    }
+                };
+                if let Some(text) = toast.filter(|_| self.manual_update_check) {
+                    self.update_ui.manual_check_toast = Some((text.to_string(), Instant::now()));
                 }
             }
         }
@@ -1055,6 +1096,7 @@ impl EscobarApp {
                     updater::launch_and_exit(&exe_path);
                 }
                 Err(err) => {
+                    crate::logfile::write(&format!("Falha ao atualizar: {err}"));
                     self.update_ui.progress = 0.0;
                     self.update_ui.error_text = Some(err);
                 }
@@ -1374,7 +1416,7 @@ impl EscobarApp {
 
         egui::SidePanel::left("sidebar_nav")
             .resizable(false)
-            .exact_width(158.0)
+            .exact_width(194.0)
             .frame(
                 egui::Frame::new()
                     .fill(p.bg_sidebar)
@@ -1388,14 +1430,14 @@ impl EscobarApp {
                     (ActiveTab::Debuffs, "Debuffs", debuff_count),
                     (ActiveTab::Macros, "Macros", macros_count),
                     (ActiveTab::Rein, "Rédea", rein_count),
-                    (ActiveTab::Monitor, "Monitor de Preços", 0),
+                    (ActiveTab::Monitor, "Monitor de Preços EDDA", 0),
                     (ActiveTab::Settings, "Ajustes", 0),
                 ];
 
                 for (tab, label, badge_count) in items {
                     let selected = self.active_tab == tab;
                     let (rect, resp) =
-                        ui.allocate_exact_size(Vec2::new(146.0, 34.0), egui::Sense::click());
+                        ui.allocate_exact_size(Vec2::new(182.0, 34.0), egui::Sense::click());
                     let hovered = resp.hovered();
 
                     if ui.is_rect_visible(rect) {
@@ -1510,7 +1552,7 @@ impl EscobarApp {
                     })
                     .stroke(Stroke::new(1.0_f32, p.border_subtle))
                     .corner_radius(CornerRadius::same(6))
-                    .min_size(Vec2::new(138.0, 26.0));
+                    .min_size(Vec2::new(182.0, 26.0));
                     if ui.add(upd_btn).clicked() {
                         if self.update_ui.available.is_some() {
                             self.update_ui.modal_open = true;
@@ -1663,6 +1705,13 @@ impl eframe::App for EscobarApp {
         let focused = ctx.input(|i| i.focused);
         let minimized = ctx.input(|i| i.viewport().minimized == Some(true));
         self.poll_background_events(ctx, focused);
+        self.follow_character();
+        if let Some(name) = crate::profile::take_restored() {
+            self.set_banner(
+                format!("O perfil '{name}' estava corrompido e foi restaurado do último backup."),
+                true,
+            );
+        }
 
         // Detect window minimize -> hide to System Tray if enabled
         if minimized && !self.was_minimized && self.minimize_to_tray {
@@ -1689,6 +1738,25 @@ impl eframe::App for EscobarApp {
                     .inner_margin(egui::Margin::same(14)),
             )
             .show(ctx, |ui| {
+                if self.engine.shared.bad_addresses.load(Ordering::Relaxed) {
+                    egui::Frame::new()
+                        .fill(p.banner_err_bg)
+                        .stroke(Stroke::new(1.0_f32, COLOR_OFF))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(egui::Margin::symmetric(10, 5))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(
+                                    "Endereços do jogo inválidos: tudo o que depende dele está pausado. \
+                                     O cliente pode ter sido atualizado; procure uma versão nova do \
+                                     EscobarTools ou corrija o supported_servers.json.",
+                                )
+                                .size(12.0)
+                                .color(p.banner_err_fg),
+                            );
+                        });
+                    ui.add_space(6.0);
+                }
                 if let Some((msg, is_err, when)) = &self.status_banner {
                     if when.elapsed() < Duration::from_secs(4) {
                         egui::Frame::new()

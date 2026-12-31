@@ -1,3 +1,4 @@
+use crate::engine::{Potion, PotionUse};
 use crate::keys::WpfKey;
 use crate::profile::{AhkKeyConfig, MacroKey};
 use crate::ui::{
@@ -5,6 +6,47 @@ use crate::ui::{
     vertical_card, ConflictMap, EscobarApp, ThemePalette, COLOR_OFF,
 };
 use egui::{Color32, CornerRadius, RichText, Stroke, Vec2};
+
+/// Compact "Usos: 120 · 45" menu with the warning limit and reset of each potion.
+fn potion_use_menu(
+    ui: &mut egui::Ui,
+    p: &ThemePalette,
+    used: &PotionUse,
+    limits: &mut [u32; 3],
+    kinds: &[Potion],
+) -> bool {
+    let mut changed = false;
+    let counts: Vec<String> = kinds.iter().map(|&k| used.get(k).to_string()).collect();
+    let title = RichText::new(format!("Usos: {} ⏷", counts.join(" · "))).size(11.0);
+    ui.menu_button(title, |ui| {
+        ui.set_min_width(270.0);
+        ui.label(
+            RichText::new("Estimativa: conta quando o HP/SP sobe depois da tecla.")
+                .size(10.5)
+                .color(p.text_muted),
+        );
+        egui::Grid::new("potion_use_grid").num_columns(4).spacing([10.0, 6.0]).show(ui, |ui| {
+            for &kind in kinds {
+                ui.label(kind.label());
+                ui.label(RichText::new(used.get(kind).to_string()).strong());
+                let limit = &mut limits[kind as usize];
+                let edited = ui
+                    .add(egui::DragValue::new(limit).range(0..=99_999).prefix("avisar em "))
+                    .on_hover_text("Avisa ao chegar neste número de usos. 0 desliga o aviso.")
+                    .changed();
+                if edited {
+                    used.rearm(kind);
+                    changed = true;
+                }
+                if ui.button("Zerar").clicked() {
+                    used.reset(kind);
+                }
+                ui.end_row();
+            }
+        });
+    });
+    changed
+}
 
 // =========================================================================
 // 1. PRIMEIRA TELA (Início — Layout Responsivo):
@@ -84,6 +126,13 @@ pub fn render_home_dashboard(app: &mut EscobarApp, ctx: &egui::Context, ui: &mut
                             ui.add_space(10.0);
                             ui.label(RichText::new("Delay:").size(11.5).color(p.text_muted));
                             changed |= num_u32(ui, &mut pot.delay, 1..=5000, " ms");
+                            changed |= potion_use_menu(
+                                ui,
+                                &p,
+                                &app.engine.shared.potions,
+                                &mut app.profile.user_preferences.potion_limits,
+                                &[Potion::Hp, Potion::Sp],
+                            );
                         });
 
                         ui.add_space(4.0);
@@ -194,6 +243,13 @@ pub fn render_home_dashboard(app: &mut EscobarApp, ctx: &egui::Context, ui: &mut
                             ui.add_space(10.0);
                             ui.label(RichText::new("Delay:").size(11.5).color(p.text_muted));
                             changed |= num_u32(ui, &mut pot.delay, 1..=5000, " ms");
+                            changed |= potion_use_menu(
+                                ui,
+                                &p,
+                                &app.engine.shared.potions,
+                                &mut app.profile.user_preferences.potion_limits,
+                                &[Potion::Ygg],
+                            );
                         });
 
                         ui.add_space(6.0);

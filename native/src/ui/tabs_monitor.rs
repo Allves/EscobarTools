@@ -868,8 +868,8 @@ mod tests {
         let ctx = egui::Context::default();
         let p = apply_theme(&ctx, ThemeKind::from_id("edda"));
         apply_font(&ctx, true);
-        // 820 de janela, menos o menu e as margens
-        let width = 820.0 - 158.0 - 28.0;
+        // 856 de janela, menos o menu e as margens
+        let width = 856.0 - 194.0 - 28.0;
         let input = || egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 498.0))),
             ..Default::default()
@@ -892,8 +892,8 @@ mod tests {
         }
         // o nome da aba cabe no menu lateral
         let _ = ctx.run(input(), |ctx| {
-            let w = ctx.fonts(|f| f.layout_no_wrap("Monitor de Preços".into(), egui::FontId::proportional(13.0), Color32::WHITE).size().x);
-            assert!(30.0 + w <= 146.0, "menu: {w}");
+            let w = ctx.fonts(|f| f.layout_no_wrap("Monitor de Preços EDDA".into(), egui::FontId::proportional(13.0), Color32::WHITE).size().x);
+            assert!(30.0 + w <= 182.0, "menu: {w}");
         });
         let _ = std::fs::remove_dir_all(dir);
     }

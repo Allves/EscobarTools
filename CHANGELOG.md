@@ -1,5 +1,18 @@
 # Changelog
 
+## [v1.3.0] - 31/12/2026
+
+- **Perfil automático por personagem** (*Ajustes → Perfis*): vincule um personagem a um perfil e ele é carregado quando o personagem entra no jogo. AUTO e HEAL são desligados na troca.
+- **Contagem de poções:** estimativa de usos de HP, SP e Yggdrasil, com aviso do Windows ao chegar no número escolhido.
+- **Macro Livre** redesenhado: cada macro vira um cartão que abre e fecha, com resumo da sequência em uma linha, guia *Como usar* e aviso do que falta preencher.
+- **Endereços inválidos:** se o cliente for atualizado e a leitura de HP/SP deixar de fazer sentido, tudo o que depende do jogo é pausado, com aviso.
+- **Servidores:** os endereços do chat e da lista de buffs agora podem ser definidos no `supported_servers.json` (`chatAddress` e `statusOffset`).
+- **Perfis mais seguros:** a gravação não deixa mais arquivo pela metade, e um backup diário é restaurado sozinho se o perfil se corromper.
+- **Atualizações:** o arquivo baixado só é instalado se conferir com o SHA-256 da release. A busca manual agora avisa quando a verificação falha.
+- **Leitura apenas:** o EscobarTools abre o jogo só com permissão de leitura.
+- **Registro de erros** em `EscobarTools.log`, e nome e versão nas propriedades do `.exe`.
+- A aba *Monitor de Preços* agora se chama **Monitor de Preços EDDA**.
+
 ## [v1.2.0] - 24/12/2026
 
 - **Temas:** 10 paletas novas, cada uma em versão escura e clara (Catppuccin, Rosé Pine, Tokyo Night, Everforest, Gruvbox, Kanagawa, Dracula, Solarized, Flexoki e Nord). O tema agora é escolhido em uma lista, com troca *Escuro/Claro* ao lado. Os 8 temas anteriores continuam.
